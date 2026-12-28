@@ -79,7 +79,8 @@ export const moneyEntrySchema = z.object({
 export const eventLogSchema = z.object({
   id: idSchema,
   item_id: idSchema,
-  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle"]),
+  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle", "adjust", "undo"]),
+  actor: textSchema.optional(),
   at: timestampSchema,
   details: textSchema.optional(),
 });

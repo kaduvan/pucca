@@ -1,0 +1,245 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { CalendarDays, House, Inbox, RotateCcw, WalletCards, X } from "lucide-react";
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { canProfileViewItem } from "@/lib/routing";
+import { useDemoHydrated, useDemoStore } from "@/lib/store";
+import { formatIstShort, getNowIst } from "@/lib/time";
+import type { Item, Profile } from "@/lib/types";
+
+const views = [
+  { href: "/", name: "Today", Icon: CalendarDays },
+  { href: "/inbox", name: "My Inbox", Icon: Inbox },
+  { href: "/money", name: "Money", Icon: WalletCards },
+] as const;
+
+const languages = ["Tanglish", "தமிழ்", "Hinglish", "English"] as const;
+const profileLanguages = { tamil: "தமிழ்", tanglish: "Tanglish", english: "English" };
+type BriefLanguage = typeof languages[number];
+
+export function profileName(profile?: Profile) {
+  return profile?.name.split("/")[0].trim() ?? "Unassigned";
+}
+
+type Workspace = {
+  store: ReturnType<typeof useDemoStore>;
+  activeProfile: Profile | undefined;
+  selectProfile: (id: string) => void;
+  visibleItems: Item[];
+  briefLanguage: BriefLanguage;
+  nowIst: string;
+  actor: string;
+  history: (item: Item) => void;
+  notify: (message: string) => void;
+  act: (action: () => void, message?: string) => void;
+  changeItem: (item: Item, field: "owner_id" | "status", value: string) => void;
+};
+
+const WorkspaceContext = createContext<Workspace | null>(null);
+
+export function useWorkspace() {
+  const workspace = useContext(WorkspaceContext);
+  if (!workspace) throw new Error("Pucca screens must be inside PuccaShell.");
+  return workspace;
+}
+
+export function Modal({ title, drawer = false, close, children }: {
+  title: string; drawer?: boolean; close: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+
+  return (
+    <dialog ref={ref} className={drawer ? "modal drawer" : "modal"} aria-labelledby={titleId}
+      onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <section className="modal-content">
+        <header className="modal-header">
+          <h2 id={titleId}>{title}</h2>
+          <button className="icon-button" type="button" onClick={close} aria-label="Close dialog"><X size={20} /></button>
+        </header>
+        {children}
+      </section>
+    </dialog>
+  );
+}
+
+export default function PuccaShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const store = useDemoStore();
+  const hydrated = useDemoHydrated();
+  const [, setTick] = useState(0);
+  const [profileId, selectProfile] = useState("all");
+  const [briefLanguage, setBriefLanguage] = useState<BriefLanguage>("Tanglish");
+  const [historyId, setHistoryId] = useState<string>();
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetCount, setResetCount] = useState(0);
+  const [message, setMessage] = useState<{ text: string }>();
+  const [undo, setUndo] = useState<{ text: string; run: () => void }>();
+  const activeProfile = store.state.profiles.find((profile) => profile.id === profileId);
+  const visibleItems = activeProfile
+    ? store.state.items.filter((item) => canProfileViewItem(activeProfile, item))
+    : store.state.items;
+  const historyItem = visibleItems.find((item) => item.id === historyId);
+  const actor = activeProfile ? profileName(activeProfile) : "Household";
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((tick) => tick + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(undefined), 4500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+
+  function notify(text: string) {
+    setMessage({ text });
+  }
+
+  function act(action: () => void, success?: string) {
+    try {
+      action();
+      if (success) notify(success);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "That change could not be saved.");
+    }
+  }
+
+  function changeItem(item: Item, field: "owner_id" | "status", value: string) {
+    act(() => {
+      let text: string;
+      if (field === "owner_id") {
+        store.reassignItem(item.id, value, actor);
+        text = `Reassigned to ${profileName(store.state.profiles.find((profile) => profile.id === value))}.`;
+      } else {
+        const status = value === "done" ? "done" : "cancelled";
+        store.setItemStatus(item.id, status, actor);
+        text = status === "done" ? "Marked done." : "Item cancelled.";
+      }
+      const after = store.getSnapshot().items.find((entry) => entry.id === item.id);
+      if (after) setUndo({ text, run: () => store.undoItemChange(item, after, field, actor) });
+    });
+  }
+
+  const workspace: Workspace = {
+    store, activeProfile, selectProfile, visibleItems, briefLanguage, actor,
+    nowIst: hydrated ? getNowIst() : "",
+    history: (item) => setHistoryId(item.id), notify, act, changeItem,
+  };
+
+  return (
+    <WorkspaceContext.Provider value={workspace}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className="site-header">
+        <div className="header-inner">
+          <div className="header-top">
+            <Link href="/" className="brand" aria-label="Pucca home">
+              <span className="brand-icon"><House size={21} strokeWidth={2.5} aria-hidden /></span>
+              <span><strong>Pucca</strong><small>Sonnaachu. Seidhaachu.</small></span>
+            </Link>
+            <nav className="top-nav" aria-label="Main navigation">
+              {views.map(({ href, name, Icon }) => (
+                <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
+                  <Icon size={17} aria-hidden />{name}
+                </Link>
+              ))}
+            </nav>
+            <button type="button" className="reset-button" onClick={() => setResetOpen(true)}>
+              <RotateCcw size={15} aria-hidden /> <span>Reset Demo</span>
+            </button>
+          </div>
+          <div className="header-controls">
+            <div className="profile-controls">
+              <div className="profile-row" role="group" aria-label="Profile switcher">
+                <button aria-pressed={!activeProfile} title="All household profiles" onClick={() => selectProfile("all")}>All</button>
+                {store.state.profiles.map((profile) => (
+                  <button key={profile.id} aria-pressed={profile.id === profileId}
+                    onClick={() => selectProfile(profile.id)} title={profileLanguages[profile.language]}>
+                    {profileName(profile)}
+                  </button>
+                ))}
+              </div>
+              <span className="profile-language">
+                {activeProfile ? `${profileName(activeProfile)} · ${profileLanguages[activeProfile.language]}` : "Household · Tanglish"}
+              </span>
+            </div>
+            <div className="brief-control">
+              <span id="brief-lang-label">Brief language</span>
+              <div className="brief-options" role="group" aria-labelledby="brief-lang-label">
+                {languages.map((language) => (
+                  <button key={language} aria-pressed={briefLanguage === language} onClick={() => setBriefLanguage(language)}>
+                    {language}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main id="main-content" className="main-wrap">
+        {hydrated ? <Fragment key={resetCount}>{children}</Fragment> : <div className="loading-shell" role="status"><span className="sr-only">Loading your household</span></div>}
+      </main>
+      <nav className="bottom-nav" aria-label="Main navigation">
+        {views.map(({ href, name, Icon }) => (
+          <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
+            <Icon size={20} aria-hidden />{name}
+          </Link>
+        ))}
+      </nav>
+      {historyItem && (
+        <Modal title="Audit Trail" drawer close={() => setHistoryId(undefined)}>
+          <p className="modal-description">{historyItem.title}</p>
+          <ol className="audit-list">
+            {store.state.eventLog.filter((event) => event.item_id === historyItem.id)
+              .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+              .map((event) => (
+                <li key={event.id}>
+                  <strong>{event.actor ?? "Pucca"}</strong>
+                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change" }[event.action]}</span>
+                  <time dateTime={event.at}>{formatIstShort(event.at)} IST</time>
+                  <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details.replaceAll("_", " ") : "—"}</p>
+                </li>
+              ))}
+          </ol>
+          {!store.state.eventLog.some((event) => event.item_id === historyItem.id) && <p>No activity recorded yet.</p>}
+        </Modal>
+      )}
+      {resetOpen && (
+        <Modal title="Reset the demo?" close={() => setResetOpen(false)}>
+          <p className="modal-description">This clears items, money entries, and history saved in this browser.</p>
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={() => setResetOpen(false)}>Keep demo</button>
+            <button type="button" className="button danger" onClick={() => {
+              store.resetDemo();
+              selectProfile("all");
+              setBriefLanguage("Tanglish");
+              setHistoryId(undefined);
+              setResetCount((count) => count + 1);
+              setUndo(undefined);
+              setResetOpen(false);
+              notify("Demo reset.");
+            }}>Reset Demo</button>
+          </div>
+        </Modal>
+      )}
+      <div className="toast-region" aria-live="polite" aria-atomic="false">
+        {message && <div className="toast">{message.text}</div>}
+        {undo && <div className="toast">{undo.text}
+          <button type="button" onClick={() => { setUndo(undefined); act(undo.run, "Change undone."); }}>Undo</button>
+        </div>}
+      </div>
+    </WorkspaceContext.Provider>
+  );
+}

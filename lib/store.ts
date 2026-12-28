@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { routeCandidate, type Candidate } from "./routing";
+import { parseIndianAmount, routeCandidate, type Candidate } from "./routing";
 import { createEmptyDemoState } from "./seed";
 import { getNowIst } from "./time";
 import { demoStateSchema, statusSchema, type DemoState, type EventLog, type Item } from "./types";
@@ -73,14 +73,14 @@ export function createDemoStore(storage?: DemoStorage) {
     return item;
   }
 
-  function replaceItem(item: Item, action: EventLog["action"], details?: string) {
+  function replaceItem(item: Item, action: EventLog["action"], details?: string, actor?: string) {
     commit(appendItemEvent({
       ...state,
       items: state.items.map((entry) => entry.id === item.id ? item : entry),
-    }, { item_id: item.id, action, at: getNowIst(), details }));
+    }, { item_id: item.id, action, at: getNowIst(), details, actor }));
   }
 
-  function confirmItem(itemId: string) {
+  function confirmItem(itemId: string, actor?: string) {
     const item = requireItem(itemId);
     if (item.status === "cancelled" || item.status === "done") {
       throw new Error("Only active items can be confirmed.");
@@ -90,7 +90,7 @@ export function createDemoStore(storage?: DemoStorage) {
     if (/Amount is (?:invalid|missing)/.test(item.needs_confirmation_reason ?? "")) {
       throw new Error("Update the amount before confirming this item.");
     }
-    replaceItem({ ...item, status: "confirmed", needs_confirmation_reason: undefined }, "confirm");
+    replaceItem({ ...item, status: "confirmed", needs_confirmation_reason: undefined }, "confirm", undefined, actor);
   }
 
   return {
@@ -102,7 +102,7 @@ export function createDemoStore(storage?: DemoStorage) {
     resetDemo() {
       commit(createEmptyDemoState());
     },
-    createItem(candidate: Candidate): Item {
+    createItem(candidate: Candidate, actor?: string): Item {
       const id = crypto.randomUUID();
       const nowIst = getNowIst();
       const { item, moneyEntry } = routeCandidate(candidate, state.profiles, {
@@ -112,7 +112,7 @@ export function createDemoStore(storage?: DemoStorage) {
         ...state,
         items: [...state.items, item],
         moneyEntries: moneyEntry ? [...state.moneyEntries, moneyEntry] : state.moneyEntries,
-      }, { item_id: id, action: "create", at: nowIst });
+      }, { item_id: id, action: "create", at: nowIst, actor });
       commit(appendItemEvent(created, {
         item_id: id, action: "route", at: nowIst, details: item.owner_id,
       }));
@@ -138,16 +138,16 @@ export function createDemoStore(storage?: DemoStorage) {
       return updated;
     },
     confirmItem,
-    reassignItem(itemId: string, ownerId: string) {
+    reassignItem(itemId: string, ownerId: string, actor?: string) {
       const item = requireItem(itemId);
       const owner = state.profiles.find((profile) => profile.id === ownerId && profile.household_id === item.household_id);
       if (!owner) throw new Error("The new owner must belong to the item's household.");
-      replaceItem({ ...item, owner_id: owner.id }, "reassign", owner.id);
+      replaceItem({ ...item, owner_id: owner.id }, "reassign", owner.id, actor);
     },
-    setItemStatus(itemId: string, status: Item["status"]) {
+    setItemStatus(itemId: string, status: Item["status"], actor?: string) {
       statusSchema.parse(status);
       if (status === "confirmed") {
-        confirmItem(itemId);
+        confirmItem(itemId, actor);
         return;
       }
       const item = requireItem(itemId);
@@ -155,9 +155,15 @@ export function createDemoStore(storage?: DemoStorage) {
         (item.status === "needs_confirmation" || item.needs_confirmation_reason)) {
         throw new Error("Confirm this item before reminding or completing it.");
       }
-      replaceItem({ ...item, status }, "status", status);
+      replaceItem({ ...item, status }, "status", status, actor);
     },
-    settleMoneyEntry(entryId: string) {
+    undoItemChange(before: Item, after: Item, field: "status" | "owner_id", actor?: string) {
+      const current = requireItem(before.id);
+      if (current[field] !== after[field]) throw new Error("This item has changed since that action.");
+      replaceItem({ ...current, [field]: before[field] }, "undo",
+        field === "status" ? after.status : "reassign", actor);
+    },
+    settleMoneyEntry(entryId: string, actor?: string) {
       const entry = state.moneyEntries.find((entry) => entry.id === entryId);
       if (!entry) throw new Error("Money entry does not exist.");
       if (entry.type === "advance" || entry.type === "price_cap" || entry.type === "settled") {
@@ -170,7 +176,21 @@ export function createDemoStore(storage?: DemoStorage) {
       commit(appendItemEvent({
         ...state,
         moneyEntries: state.moneyEntries.map((money) => money.id === entryId ? { ...money, type: "settled" } : money),
-      }, { item_id: entry.item_id, action: "settle", at: getNowIst(), details: entryId }));
+      }, { item_id: entry.item_id, action: "settle", at: getNowIst(), details: `₹${entry.amount} settled`, actor }));
+    },
+    adjustMoneyEntry(entryId: string, input: string, actor?: string) {
+      const amount = parseIndianAmount(input);
+      if (amount === undefined) throw new Error("Enter a valid amount between ₹0 and ₹1,00,00,000.");
+      const entry = state.moneyEntries.find((entry) => entry.id === entryId);
+      if (!entry) throw new Error("Money entry does not exist.");
+      if (amount === entry.amount) return;
+      commit(appendItemEvent({
+        ...state,
+        moneyEntries: state.moneyEntries.map((money) => money.id === entryId ? { ...money, amount } : money),
+      }, {
+        item_id: entry.item_id, action: "adjust", at: getNowIst(),
+        details: `₹${entry.amount} → ₹${amount}`, actor,
+      }));
     },
   };
 }
@@ -196,4 +216,12 @@ export function useDemoStore() {
   const store = getStore();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, serverStore.getSnapshot);
   return { ...store, state };
+}
+
+const serverReady = () => false;
+const browserReady = () => true;
+const subscribeReady = () => () => {};
+
+export function useDemoHydrated() {
+  return useSyncExternalStore(subscribeReady, browserReady, serverReady);
 }

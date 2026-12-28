@@ -167,3 +167,27 @@ test("create, route, confirm, reassign, status, and settle persist an audit trai
   assert.equal(saved.items[0].owner_id, "arun");
   assert.deepEqual(computeMoneySummary(saved.items, saved.moneyEntries), { totalPaid: 500, totalDue: 0 });
 });
+
+test("demo undo restores the previous status and records the selected actor", () => {
+  const store = createDemoStore();
+  const before = store.createItem({ title: "Get groceries", source: "text" }, "Amma");
+  store.setItemStatus(before.id, "done", "Amma");
+  const [after] = store.getSnapshot().items;
+  store.undoItemChange(before, after, "status", "Amma");
+  assert.equal(store.getSnapshot().items[0].status, before.status);
+  assert.equal(store.getSnapshot().eventLog.at(-1)?.action, "undo");
+  assert.equal(store.getSnapshot().eventLog.at(-1)?.actor, "Amma");
+});
+
+test("adjusting a price cap records the change without adding to money totals", () => {
+  const store = createDemoStore();
+  const item = store.createItem({ title: "Plumber visit", source: "sample", money_type: "price_cap", amount: 2500 });
+  const entryId = `${item.id}:money`;
+  assert.throws(() => store.adjustMoneyEntry(entryId, "-500", "Appa"));
+  store.adjustMoneyEntry(entryId, "3k", "Appa");
+  const { items, moneyEntries, eventLog } = store.getSnapshot();
+  assert.equal(moneyEntries[0].type, "price_cap");
+  assert.equal(moneyEntries[0].amount, 3000);
+  assert.equal(eventLog.at(-1)?.action, "adjust");
+  assert.deepEqual(computeMoneySummary(items, moneyEntries), { totalPaid: 0, totalDue: 0 });
+});
