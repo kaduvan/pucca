@@ -45,8 +45,8 @@ export function useWorkspace() {
   return workspace;
 }
 
-export function Modal({ title, drawer = false, close, children }: {
-  title: string; drawer?: boolean; close: () => void; children: ReactNode;
+export function Modal({ title, drawer = false, close, children, className = "" }: {
+  title: string; drawer?: boolean; close: () => void; children: ReactNode; className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -55,7 +55,7 @@ export function Modal({ title, drawer = false, close, children }: {
   }, []);
 
   return (
-    <dialog ref={ref} className={drawer ? "modal drawer" : "modal"} aria-labelledby={titleId}
+    <dialog ref={ref} className={`modal ${drawer ? "drawer" : ""} ${className}`.trim()} aria-labelledby={titleId}
       onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <section className="modal-content">
         <header className="modal-header">

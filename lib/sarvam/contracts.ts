@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { noticeTextLimit } from "../notice-contract";
 import {
   amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, statusSchema,
   timestampSchema, type Item, type MoneyEntry,
@@ -37,14 +38,14 @@ export function snapshotItem(item: Item, entries: readonly MoneyEntry[]): Active
 }
 
 export const extractInputSchema = z.strictObject({
-  text: compactText,
-  source: z.enum(["text", "voice", "sample"]).optional(),
+  text: z.string().trim().min(1).max(noticeTextLimit),
+  source: z.enum(["text", "voice", "sample", "notice"]).optional(),
   active_profile_id: profileIdSchema.nullable(),
   brief_language: briefLanguageSchema,
   active_items: z.array(activeItemSchema).max(maxActiveItems).refine((items) =>
     new Set(items.map((item) => item.id)).size === items.length, "Item IDs must be unique"),
   request_id: z.uuid(),
-});
+}).refine(({ source, text }) => source === "notice" || text.length <= 1500, "Dumps can contain up to 1,500 characters");
 export type ExtractInput = z.infer<typeof extractInputSchema>;
 
 const createSchema = z.strictObject({

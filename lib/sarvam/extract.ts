@@ -3,6 +3,7 @@ import { createEmptyDemoState } from "../seed";
 import { routeCandidate, routeItemUpdate } from "../routing";
 import { getNowIst } from "../time";
 import { sampleDeadline } from "../samples";
+import { noticeWeekdayDue } from "../notice-date";
 import { completeChat, requireSarvamKey, SarvamError } from "./client";
 import { extractionSchema, type ExtractInput, type ExtractResult } from "./contracts";
 import { extractionMessages, medicalReminderOnly, repairInstruction } from "./prompts";
@@ -45,10 +46,16 @@ function extractObject(content: string): unknown {
 
 function validateExtraction(content: string, input: ExtractInput, nowIst: string) {
   const raw = extractObject(content);
-  if (input.source === "sample" && raw && typeof raw === "object" && "actions" in raw && Array.isArray(raw.actions)) {
+  if ((input.source === "sample" || input.source === "notice") &&
+    raw && typeof raw === "object" && "actions" in raw && Array.isArray(raw.actions)) {
     for (const action of raw.actions) {
       if (action?.type !== "create_item" || typeof action.raw_span !== "string") continue;
       const span = action.raw_span;
+      if (input.source === "notice") {
+        const due = noticeWeekdayDue(span, nowIst);
+        if (due) action.due_iso = due;
+        continue;
+      }
       const deadline = sampleDeadline(span, nowIst);
       if (deadline) action.due_iso = deadline;
       if (action.money_type === "advance") action.due_iso = null;
@@ -61,6 +68,9 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
     }
   }
   const result = extractionSchema.parse(raw);
+  if (input.source === "notice" && result.actions.some((action) => action.type !== "create_item")) {
+    throw badModel();
+  }
   if (input.source === "sample" && (result.actions.length !== 5 || result.actions.some((action) => action.type !== "create_item"))) {
     throw badModel();
   }
@@ -120,8 +130,8 @@ export async function extractHouseholdActions(input: ExtractInput): Promise<Extr
   for (const attempt of [0, 1]) {
     try {
       const content = await completeChat(key, attempt ? [messages[0], repair, ...messages.slice(1)] : messages,
-        { signal, maxTokens: input.source === "sample" ? 2200 : 1500,
-          schema: attempt && input.source !== "sample" ? undefined : { name: "household_actions", schema: outputSchema } });
+        { signal, maxTokens: input.source === "sample" || input.source === "notice" ? 2200 : 1500,
+          schema: attempt && input.source !== "sample" && input.source !== "notice" ? undefined : { name: "household_actions", schema: outputSchema } });
       const result = validateExtraction(content, input, nowIst);
       // The model describes proposed actions. Pucca is the source of truth for successful writes.
       return { ...result, request_id: input.request_id, metadata: { extract_ms: Math.round(performance.now() - start) } };

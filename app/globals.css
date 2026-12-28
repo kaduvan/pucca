@@ -433,6 +433,23 @@ a { color: inherit; text-decoration: none; }
 }
 .modal::backdrop { background: #19271b70; }
 .modal.drawer { inset: 0 0 0 auto; margin: 0; height: 100%; max-height: 100%; width: min(410px, 100%); border-radius: 16px 0 0 16px; }
+.modal.notice-modal { width: min(620px, calc(100% - 24px)); }
+.notice-flow, .notice-flow section { display: grid; gap: 9px; }
+.notice-flow section { border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
+.notice-flow h3 { font-weight: 750; font-size: 16px; }
+.notice-help { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.notice-tools, .notice-step-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.notice-upload { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 700; }
+.notice-upload span { display: flex; gap: 5px; align-items: center; }
+.notice-upload input { max-width: 100%; font-size: 12px; }
+.notice-upload input::file-selector-button { border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px; background: var(--white); cursor: pointer; }
+.notice-text { width: 100%; resize: vertical; border: 1px solid var(--line); padding: 9px; border-radius: 9px; background: var(--white); font-size: 16px; }
+.notice-candidates { display: grid; gap: 6px; }
+.notice-candidates label { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: #f8f5ed; cursor: pointer; }
+.notice-candidates input { margin-top: 3px; accent-color: var(--green); }
+.notice-candidate { display: grid; min-width: 0; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.notice-candidate span, .notice-candidate time { color: var(--muted); }
+.notice-flow button:disabled { opacity: .6; cursor: default; }
 .modal-content { padding: 16px; }
 .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .modal-header h2 { font-size: 23px; letter-spacing: -.035em; font-weight: 800; }

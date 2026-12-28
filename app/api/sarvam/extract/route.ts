@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const input = extractInputSchema.safeParse(await request.json().catch(() => undefined));
   if (!input.success) return errorResponse(new SarvamError(
-    "INVALID_INPUT", 400, "Enter 1–1,500 characters and provide a valid profile and board snapshot.",
+    "INVALID_INPUT", 400, "Provide a valid profile and board snapshot. Use up to 1,500 characters for dumps or 8,000 for notices.",
   ));
 
   try {

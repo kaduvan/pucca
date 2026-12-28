@@ -31,11 +31,14 @@ export function getNowIst(now = new Date()): string {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${String(now.getUTCMilliseconds()).padStart(3, "0")}+05:30`;
 }
 
-export function resolveRelativeDay(day: "today" | "tomorrow" | "friday", nowIst: string): string {
+const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
+
+export function resolveRelativeDay(day: "today" | "tomorrow" | typeof weekdays[number], nowIst: string): string {
   const istDate = getNowIst(new Date(timestampSchema.parse(nowIst))).slice(0, 10);
   // UTC here is just a calendar for the already-resolved IST date.
   const calendar = new Date(`${istDate}T00:00:00Z`);
-  const daysAhead = day === "friday" ? (5 - calendar.getUTCDay() + 7) % 7 : Number(day === "tomorrow");
+  const daysAhead = day === "today" || day === "tomorrow"
+    ? Number(day === "tomorrow") : (weekdays.indexOf(day) - calendar.getUTCDay() + 7) % 7;
   calendar.setUTCDate(calendar.getUTCDate() + daysAhead);
   return calendar.toISOString().slice(0, 10);
 }

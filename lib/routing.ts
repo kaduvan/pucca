@@ -32,7 +32,7 @@ type Domain = "food" | "money" | "school" | "health" | "service";
 const domains = [
   { domain: "health", category: "school_health", pattern: /\b(?:medicines?|dawai|dawa|dava|doctors?|refills?|tablets?|prescriptions?|pharmac(?:y|ies))\b/,
     responsibility: /^(?:health|medicines?|doctors?|prescriptions?)$/ },
-  { domain: "school", category: "school_health", pattern: /\b(?:school|exams?|homework|circulars?)\b/,
+  { domain: "school", category: "school_health", pattern: /\b(?:school|exams?|homework|circulars?|projects?|uniforms?|ptm|parent teacher)\b/,
     responsibility: /^(?:school|exams?|homework)$/ },
   { domain: "money", category: "money_bills", pattern: /\b(?:money|bills?|fees?|salar(?:y|ies)|advances?|udhaar|payments?|pay)\b/,
     responsibility: /^(?:money|bills?|fees?|salar(?:y|ies)|advances?|udhaar)$/ },

@@ -7,7 +7,7 @@ import { formatIstShort, isOverdue } from "@/lib/time";
 import type { Item, MoneyEntry } from "@/lib/types";
 import { profileName, useWorkspace } from "./pucca-shell";
 
-const categories: Record<Item["category"], string> = {
+export const categoryLabels: Record<Item["category"], string> = {
   food_home: "Food & home", money_bills: "Money & bills", people_services: "People & services", school_health: "School & health",
 };
 const statuses = {
@@ -85,7 +85,7 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
       <h3>{item.title}</h3>
       {item.details && <p className="card-detail">{item.details}</p>}
       <div className="card-meta">
-        <span className="tag">{categories[item.category]}</span>
+        <span className="tag">{categoryLabels[item.category]}</span>
         {item.due_at && <time className="due-tag" dateTime={item.due_at}><CalendarClock size={14} aria-hidden />{formatIstShort(item.due_at)} IST</time>}
         {entries.map((entry) => <span className={`tag money-chip ${entry.type === "price_cap" ? "cap-chip" : ""}`} key={entry.id}>
           {moneyLabels[entry.type]} {formatMoney(entry.amount)}

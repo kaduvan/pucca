@@ -9,6 +9,7 @@ import { Modal, profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
 import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
 import SpeechPlayback from "./speech-playback";
+import NoticeIntake from "./notice-intake";
 import { useJudgeSample } from "@/hooks/useJudgeSample";
 import { samples, type DemoSample } from "@/lib/samples";
 import type { Item } from "@/lib/types";
@@ -107,7 +108,7 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
 }
 
 export default function TodayScreen() {
-  const { store, activeProfile, visibleItems, actor, briefLanguage, notify, selectProfile } = useWorkspace();
+  const { store, activeProfile, visibleItems, actor, briefLanguage, selectProfile } = useWorkspace();
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
@@ -120,6 +121,7 @@ export default function TodayScreen() {
   const [transcribeSamples, setTranscribeSamples] = useState(false);
   const [cachedBrief, setCachedBrief] = useState<{ clip: SpeechClip; items: readonly Item[] }>();
   const [debug, setDebug] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const previousRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const judgeSample = useJudgeSample(store.getSnapshot, ({ result, clip, fallbackBrief }, baseline) => {
@@ -287,7 +289,8 @@ export default function TodayScreen() {
           <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />
         </div>}
         <div className="composer-tools">
-          <button className="button compact" type="button" onClick={() => notify("Notice Upload is a placeholder in this demo.")}><FileUp size={16} aria-hidden />Notice Upload</button>
+          <button className="button compact" type="button" disabled={busy || judgeSample.busy || Boolean(voiceOwner)}
+            onClick={() => setNoticeOpen(true)}><FileUp size={16} aria-hidden />Scan Notice</button>
           <div className="sample-buttons">
             {Object.values(samples).map((sample) => <button key={sample.id} className="button compact sample-button" type="button"
               disabled={busy || judgeSample.busy || Boolean(voiceOwner)} onClick={() => playSample(sample)}>
@@ -365,6 +368,8 @@ export default function TodayScreen() {
           <button className="button primary" type="button" onClick={() => startSample(sampleToReplace)}>Replace board</button>
         </div>
       </Modal>}
+      {noticeOpen && <NoticeIntake close={() => setNoticeOpen(false)} language={languageIds[briefLanguage]}
+        onAdded={(ids) => { setHighlighted(ids); setFilter("All"); }} />}
     </>
   );
 }

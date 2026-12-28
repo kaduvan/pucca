@@ -31,11 +31,11 @@ Paste verified details from official Sarvam documentation into each section befo
 
 ## `sarvam-vision-v1`
 
-- Official documentation and API URL — TODO
-- HTTP method and authentication headers — TODO
-- Request payload and required fields — TODO
-- Audio and image limits (formats, size, duration, dimensions, or verified N/A) — TODO
-- Success and error response shapes — TODO
+- Verified 28 Dec 2026 against the [Document AI Parse reference](https://docs.sarvam.ai/api-reference/doc-ai/job/parse), [limits](https://docs.sarvam.ai/doc-ai/api/document-intelligence/languages-formats-limits), and [Parse response guide](https://docs.sarvam.ai/doc-ai/parse/response-format).
+- Submit with `POST https://api.sarvam.ai/doc-ai/v1/job/parse` and the `api-subscription-key` header. Send multipart `file`, `model=sarvam-vision-v1`, `output_format=json`, and a document `language` hint. Pucca uses `en-IN` for the sample and offers Sarvam's default `indic` for other notices.
+- Vision Parse accepts PDF, PNG, JPEG, and flat ZIP archives of JPEG/PNG pages. Direct multipart submissions are capped at about 100 MiB in total upstream. Pucca uses a one-page image flow with a 15 MB original limit, 1,600-pixel longest side, and 4 MB prepared upload limit. For PDFs, upload a photo or screenshot of page 1.
+- The submission returns `job_id`, `status`, and `run_id`. Poll `GET /doc-ai/v1/job/{job_id}/status` and then fetch `GET /doc-ai/v1/job/{job_id}/results` when complete or partially complete. Authenticate both requests with the same header.
+- JSON results expose `documents[].pages[].blocks[]` with `text`, `layout_tag`, and `reading_order`. Pucca joins readable blocks in page and reading order. A failed or rejected job, empty result, or HTTP error returns a local error code without exposing the provider body.
 
 ## `mayura:v1`
 

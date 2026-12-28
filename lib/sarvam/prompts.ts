@@ -14,6 +14,12 @@ export function extractionMessages(input: ExtractInput, profiles: readonly Profi
     today_ist_date: resolveRelativeDay("today", nowIst),
     tomorrow_ist_date: resolveRelativeDay("tomorrow", nowIst),
     friday_ist_date: resolveRelativeDay("friday", nowIst),
+    ...(input.source === "notice" ? {
+      notice_weekdays_ist: Object.fromEntries(
+        (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const)
+          .map((day) => [day, resolveRelativeDay(day, nowIst)]),
+      ),
+    } : {}),
     active_profile_id: input.active_profile_id,
     brief_language: input.brief_language,
     profiles: profiles.map(({ id, name, role, responsibilities, language }) => ({ id, name, role, responsibilities, language })),
@@ -36,7 +42,8 @@ Understand informal Tanglish, Hinglish, Tamil, Hindi, and English. Copy today_is
 "Plumber money Appa kitta illa, Arun kitta podu" reassigns the existing plumber payment to arun, not appa. "Medicine order panniyaachu" marks the matching existing medicine task done. "2,500-ku mela kudukaadha" expresses price_cap, never a payment. "advance kuduthuten" records an advance already paid. Put only numeric rupee values in amount fields. Keep uncertain medicine and money details explicit in needs_confirmation_reason and use honest confidence.
 Never provide diagnosis, dosage, or treatment instructions. A request for medical advice is out_of_scope with this exact spoken_reply: ${medicalReminderOnly} A neutral request to set a medicine reminder is allowed.
 Use the board snapshot and utterance in the user message to produce the action response.${input.source === "sample" ? `
-This demo utterance contains five independent facts. Return five create_item actions and include every sentence, including the first. A cook's absence ("vara maataanga" or "nahi aayegi") is a backup task for tomorrow. "Medicine innikku mudiyum" or "dawai aaj khatam ho jayegi" describes medicine running out today and calls for a new refill reminder. It is not a completed medicine order. "Mela kudukaadha" or "se zyada mat dena" marks the immediately preceding rupee amount as a price cap. Keep the plumber visit and its cap on a single card. Use null for due_iso when describing a completed advance payment.` : ""}`,
+This demo utterance contains five independent facts. Return five create_item actions and include every sentence, including the first. A cook's absence ("vara maataanga" or "nahi aayegi") is a backup task for tomorrow. "Medicine innikku mudiyum" or "dawai aaj khatam ho jayegi" describes medicine running out today and calls for a new refill reminder. It is not a completed medicine order. "Mela kudukaadha" or "se zyada mat dena" marks the immediately preceding rupee amount as a price cap. Keep the plumber visit and its cap on a single card. Use null for due_iso when describing a completed advance payment.` : ""}${input.source === "notice" ? `
+The input is reviewed OCR from a school or society notice. Extract only actionable obligations or scheduled events as create_item actions. Ignore headings, greetings, footers, sign-offs, contact details, addresses, and unrelated numbers. Never update existing cards. Include the actionable line as raw_span. Use the supplied notice_weekdays_ist dates for undated weekdays and use the printed time when present. A required school fee belongs in money_bills with money_type due; a school project, required uniform, or parent-teacher meeting belongs in school_health. Do not guess an unclear digit.` : ""}`,
     },
     { role: "user", content: `Board context (JSON):\n${JSON.stringify(context)}\n\nHousehold utterance:\n${input.text}\n\nReturn Pucca's action response as JSON.` },
   ];
