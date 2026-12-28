@@ -1,0 +1,102 @@
+import { z } from "zod";
+
+export const categorySchema = z.enum([
+  "food_home", "money_bills", "people_services", "school_health",
+]);
+export const statusSchema = z.enum([
+  "captured", "needs_confirmation", "confirmed", "reminded", "done", "overdue", "cancelled",
+]);
+export const visibilitySchema = z.enum(["household", "assigned_only", "money_admin"]);
+export const moneyTypeSchema = z.enum([
+  "advance", "due", "price_cap", "udhaar", "salary", "bill", "settled",
+]);
+export const sourceSchema = z.enum(["voice", "text", "notice", "sample"]);
+const languageSchema = z.enum(["tamil", "tanglish", "english"]);
+const idSchema = z.string().min(1);
+const textSchema = z.string().trim().min(1);
+export const timestampSchema = z.iso.datetime({ offset: true });
+export const confidenceSchema = z.number().min(0).max(1);
+export const amountSchema = z.number().min(0).max(10_000_000);
+
+export const householdSchema = z.object({
+  id: idSchema,
+  name: textSchema,
+  timezone: z.literal("Asia/Kolkata"),
+  default_language: languageSchema,
+});
+
+export const profileSchema = z.object({
+  id: idSchema,
+  household_id: idSchema,
+  name: textSchema,
+  language: languageSchema,
+  responsibilities: z.array(textSchema),
+  role: z.enum(["member", "admin"]),
+});
+
+export const personSchema = z.discriminatedUnion("type", [
+  z.object({
+    id: idSchema,
+    household_id: idSchema,
+    name: textSchema,
+    language: languageSchema,
+    type: z.literal("family"),
+    profile_id: idSchema,
+  }),
+  z.object({
+    id: idSchema,
+    household_id: idSchema,
+    name: textSchema,
+    language: languageSchema,
+    type: z.literal("external"),
+  }),
+]);
+
+export const itemSchema = z.object({
+  id: idSchema,
+  household_id: idSchema,
+  title: textSchema,
+  details: textSchema.optional(),
+  category: categorySchema,
+  status: statusSchema,
+  visibility: visibilitySchema,
+  source: sourceSchema,
+  owner_id: idSchema.optional(),
+  due_at: timestampSchema.optional(),
+  confidence: confidenceSchema.optional(),
+  needs_confirmation_reason: z.string().optional(),
+  safety_note: z.string().optional(),
+  created_at: timestampSchema,
+});
+
+export const moneyEntrySchema = z.object({
+  id: idSchema,
+  item_id: idSchema,
+  type: moneyTypeSchema,
+  amount: amountSchema,
+});
+
+export const eventLogSchema = z.object({
+  id: idSchema,
+  item_id: idSchema,
+  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle"]),
+  at: timestampSchema,
+  details: textSchema.optional(),
+});
+
+export const demoStateSchema = z.object({
+  household: householdSchema,
+  profiles: z.array(profileSchema),
+  people: z.array(personSchema),
+  items: z.array(itemSchema),
+  moneyEntries: z.array(moneyEntrySchema),
+  eventLog: z.array(eventLogSchema),
+});
+
+export type Household = z.infer<typeof householdSchema>;
+export type Profile = z.infer<typeof profileSchema>;
+export type Person = z.infer<typeof personSchema>;
+export type Item = z.infer<typeof itemSchema>;
+export type MoneyEntry = z.infer<typeof moneyEntrySchema>;
+export type EventLog = z.infer<typeof eventLogSchema>;
+export type DemoState = z.infer<typeof demoStateSchema>;

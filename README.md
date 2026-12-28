@@ -21,7 +21,7 @@ The `GET /api/health` route returns the app status and an ISO 8601 timestamp in 
 
 ## Disclosures
 
-- AI coding tools — Codex assisted with the Stage 0 scaffold. Update this disclosure with any additional tools and their roles before submission.
+- AI coding tools — Codex assisted with the Stage 0 scaffold and Stage 1 data model, routing, local persistence, and tests. Update this disclosure with any additional tools and their roles before submission.
 - Simulated or draft-only integrations — none are implemented in Stage 0. Record any later simulations or draft-only integrations here before submission. The [Sarvam API contract stub](docs/sarvam-api-contracts.md) awaits verification.
 
 **Reminders only — no medical advice.**
