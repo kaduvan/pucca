@@ -22,6 +22,6 @@ The `GET /api/health` route returns the app status and an ISO 8601 timestamp in 
 ## Disclosures
 
 - AI coding tools — Codex assisted with the scaffold, data model, routing, local persistence, UI, Sarvam integration, and tests. Update this disclosure with any additional tools and their roles before submission.
-- Simulated or draft-only integrations — preset sample dumps route locally. Notice upload, audio playback, and message drafts are placeholders. The microphone sends short clips to `saaras:v4` for a transcript you can edit before routing. Typed and reviewed voice dumps and the brief endpoint use `sarvam-105b`. Briefs fall back to a local template when the provider is unavailable. See the [Sarvam API contracts](docs/sarvam-api-contracts.md).
+- Simulated or draft-only integrations — preset sample dumps route locally. Sample audio, notice upload, and message drafts are placeholders. The microphone uses `saaras:v4`. Typed and reviewed voice dumps and the brief endpoint use `sarvam-105b`. Replies and briefs use `bulbul:v4-flash` for optional playback. See the [Sarvam API contracts](docs/sarvam-api-contracts.md).
 
 **Reminders only — no medical advice.**

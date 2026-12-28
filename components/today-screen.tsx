@@ -3,11 +3,13 @@
 import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Play, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Candidate } from "@/lib/routing";
-import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
+import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type BriefInput, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
+import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
 import { resolveRelativeDay } from "@/lib/time";
 import { profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
 import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
+import SpeechPlayback from "./speech-playback";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
@@ -27,15 +29,70 @@ function sampleCandidates(language: "Tanglish" | "Hinglish", nowIst: string): Ca
 }
 
 function EveningBrief({ voice }: { voice: VoiceControls }) {
-  const { visibleItems, briefLanguage, nowIst, notify } = useWorkspace();
+  const { visibleItems, briefLanguage, nowIst, store, activeProfile } = useWorkspace();
+  const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef<{ controller: AbortController; id: string } | undefined>(undefined);
+  useEffect(() => () => {
+    const current = request.current;
+    if (current) {
+      request.current = undefined;
+      current.controller.abort();
+      audioPlayer.cancel(current.id);
+    }
+  }, []);
   const tomorrow = resolveRelativeDay("tomorrow", nowIst);
+  const done = visibleItems.filter((item) => item.status === "done");
+  const pending = visibleItems.filter(isPending);
+  const unconfirmed = visibleItems.filter((item) => item.status === "needs_confirmation");
+  const dueTomorrow = visibleItems.filter((item) => item.due_at && item.status !== "cancelled" &&
+    item.status !== "done" && resolveRelativeDay("today", item.due_at) === tomorrow);
   const counts = [
-    { name: "Done", count: visibleItems.filter((item) => item.status === "done").length, Icon: CheckCheck },
-    { name: "Pending", count: visibleItems.filter(isPending).length, Icon: Clock3 },
-    { name: "Unconfirmed", count: visibleItems.filter((item) => item.status === "needs_confirmation").length, Icon: TriangleAlert },
-    { name: "Tomorrow", count: visibleItems.filter((item) => item.due_at && item.status !== "cancelled" &&
-      item.status !== "done" && resolveRelativeDay("today", item.due_at) === tomorrow).length, Icon: ArrowUpRight },
+    { name: "Done", count: done.length, Icon: CheckCheck },
+    { name: "Pending", count: pending.length, Icon: Clock3 },
+    { name: "Unconfirmed", count: unconfirmed.length, Icon: TriangleAlert },
+    { name: "Tomorrow", count: dueTomorrow.length, Icon: ArrowUpRight },
   ];
+  const compact = (items: typeof visibleItems) => items.slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries));
+  const body: BriefInput = {
+    brief_language: languageIds[briefLanguage],
+    done: compact(done), pending: compact(pending), unconfirmed: compact(unconfirmed), tomorrow: compact(dueTomorrow),
+  };
+  const fingerprint = JSON.stringify([activeProfile?.id, body]);
+  const currentBrief = brief?.fingerprint === fingerprint ? brief.clip : undefined;
+
+  async function playBrief() {
+    if (request.current || voice.disabled || currentBrief) return;
+    const id = crypto.randomUUID();
+    const controller = new AbortController();
+    request.current = { controller, id };
+    audioPlayer.reserve(id);
+    audioPlayer.prime();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/sarvam/brief", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.spoken_reply !== "string" || !result.spoken_reply.trim()) throw new Error("Brief unavailable.");
+      if (request.current?.id === id) {
+        setBrief({ clip: { id, text: result.spoken_reply, language: body.brief_language }, fingerprint });
+      }
+    } catch {
+      if (request.current?.id === id) {
+        audioPlayer.cancel(id);
+        setError("Could not prepare the brief. Try again.");
+      }
+    } finally {
+      if (request.current?.id === id) {
+        request.current = undefined;
+        setBusy(false);
+      }
+    }
+  }
   return (
     <aside className="evening-brief" aria-labelledby="brief-title">
       <div className="brief-heading">
@@ -47,9 +104,14 @@ function EveningBrief({ voice }: { voice: VoiceControls }) {
           <div key={name}><dt><Icon size={14} aria-hidden />{name}</dt><dd>{count}</dd></div>
         ))}
       </dl>
-      <button type="button" className="button brief-play" onClick={() => notify(`Play Audio is a placeholder. Selected language: ${briefLanguage}.`)}>
-        <Play size={15} aria-hidden />Play Audio
-      </button>
+      {!currentBrief && <button type="button" className="button brief-play" disabled={busy || voice.disabled} onClick={() => void playBrief()}>
+        <Play size={15} aria-hidden />{busy ? "Preparing brief…" : "Play Evening Brief"}
+      </button>}
+      {error && <p className="brief-reply" role="alert">{error}</p>}
+      {currentBrief && <div className="brief-reply">
+        <p role="status">{currentBrief.text}</p>
+        <SpeechPlayback clip={currentBrief} kind="Brief" disabled={voice.disabled} />
+      </div>}
       <VoiceRecorder compact {...voice} />
     </aside>
   );
@@ -63,12 +125,15 @@ export default function TodayScreen() {
   const [busy, setBusy] = useState(false);
   const [voiceOwner, setVoiceOwner] = useState<"dump" | "brief">();
   const voiceLock = useRef<"dump" | "brief" | undefined>(undefined);
-  const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "spoken_reply" | "clarify_question"> & { elapsed?: number }>();
+  const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "clarify_question"> & { clip: SpeechClip; elapsed?: number }>();
   const [highlighted, setHighlighted] = useState<string[]>([]);
   const inFlight = useRef<AbortController | null>(null);
   const previousRequest = useRef<{ fingerprint: string; id: string } | null>(null);
 
-  useEffect(() => () => inFlight.current?.abort(), []);
+  useEffect(() => () => {
+    inFlight.current?.abort();
+    audioPlayer.stop();
+  }, []);
   useEffect(() => {
     if (!highlighted.length) return;
     const timer = window.setTimeout(() => setHighlighted([]), 2800);
@@ -107,6 +172,8 @@ export default function TodayScreen() {
     previousRequest.current = { fingerprint, id: requestId };
     const controller = new AbortController();
     inFlight.current = controller;
+    audioPlayer.reserve(requestId);
+    audioPlayer.prime();
     setBusy(true);
     setInputError("");
     setReply(undefined);
@@ -131,12 +198,14 @@ export default function TodayScreen() {
         if (source === "text") setDump("");
       }
       setReply({
-        intent: result.intent, spoken_reply: result.spoken_reply, clarify_question: result.clarify_question,
+        intent: result.intent, clip: { id: result.request_id, text: result.spoken_reply, language: body.brief_language },
+        clarify_question: result.clarify_question,
         elapsed: new URLSearchParams(window.location.search).get("debug") === "1" ? result.metadata.extract_ms : undefined,
       });
       previousRequest.current = null;
       return result.intent === "actions";
     } catch (error) {
+      audioPlayer.cancel(requestId);
       if (!controller.signal.aborted) setInputError(error instanceof Error ? error.message : "Could not submit the dump.");
       return false;
     } finally {
@@ -150,6 +219,7 @@ export default function TodayScreen() {
   function claimVoice(id: "dump" | "brief") {
     if (voiceLock.current || inFlight.current) return false;
     voiceLock.current = id;
+    audioPlayer.stop();
     setVoiceOwner(id);
     return true;
   }
@@ -203,9 +273,10 @@ export default function TodayScreen() {
         </form>
         {reply && <div className={`extract-reply extract-${reply.intent}`} role="status">
           <strong>{reply.intent === "clarify" ? "Pucca needs a detail" : reply.intent === "out_of_scope" ? "Outside Pucca’s scope" : "Pucca’s reply"}</strong>
-          <p>{reply.spoken_reply}</p>
-          {reply.clarify_question && reply.clarify_question !== reply.spoken_reply && <p>{reply.clarify_question}</p>}
+          <p>{reply.clip.text}</p>
+          {reply.clarify_question && reply.clarify_question !== reply.clip.text && <p>{reply.clarify_question}</p>}
           {reply.elapsed !== undefined && <small>Extraction · {reply.elapsed} ms</small>}
+          <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />
         </div>}
         <div className="composer-tools">
           <button className="button compact" type="button" onClick={() => notify("Notice Upload is a placeholder in this demo.")}><FileUp size={16} aria-hidden />Notice Upload</button>
@@ -247,7 +318,7 @@ export default function TodayScreen() {
         </section>
         <EveningBrief voice={{
           claim: () => claimVoice("brief"), release: releaseVoice,
-          disabled: busy || voiceOwner === "dump", onRun: routeVoice,
+          disabled: busy || Boolean(voiceOwner), onRun: routeVoice,
         }} />
       </div>
     </>

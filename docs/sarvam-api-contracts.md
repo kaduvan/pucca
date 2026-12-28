@@ -22,11 +22,12 @@ Paste verified details from official Sarvam documentation into each section befo
 
 ## `bulbul:v4-flash`
 
-- Official documentation and API URL — TODO
-- HTTP method and authentication headers — TODO
-- Request payload and required fields — TODO
-- Audio and image limits (formats, size, duration, dimensions, or verified N/A) — TODO
-- Success and error response shapes — TODO
+- Verified on 28 Dec 2026 against the [Text to Speech REST reference](https://docs.sarvam.ai/api-reference/text-to-speech/convert), [REST guide](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api), and [language guide](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/set-the-language).
+- Endpoint — `POST https://api.sarvam.ai/text-to-speech`. Send `api-subscription-key` and `Content-Type: application/json`.
+- Required payload — `text` and `language_code`. The REST field is `language_code`. Pucca sets `model: "bulbul:v4-flash"`, `speaker: "shubh_enhi_ads"`, and `output_audio_codec: "mp3"`. English uses `en-IN`, Tamil and Tanglish use `ta-IN`, and Hinglish uses `hi-IN`. Sarvam supports code-mixing and recommends native script for Indic words.
+- Limits — the REST input limit is 2,500 characters. Pucca trims normalized text to 2,400 characters. Audio and images are N/A as inputs.
+- Success — JSON with `request_id` and `audios`, an array of base64 strings in the requested codec. Pucca decodes the first MP3 and serves it as `audio/mpeg`.
+- Errors — Sarvam documents an `error` object with `message`, `code`, and `request_id`. Pucca returns its own error codes and omits upstream error bodies.
 
 ## `sarvam-vision-v1`
 

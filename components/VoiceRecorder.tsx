@@ -3,6 +3,7 @@
 import { Mic, Square } from "lucide-react";
 import { useId, useState } from "react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { audioPlayer } from "@/lib/audio-player";
 
 export type VoiceControls = { claim: () => boolean; release: () => void; disabled: boolean; onRun: (text: string) => Promise<boolean> };
 
@@ -21,7 +22,7 @@ export default function VoiceRecorder({ compact = false, claim, release, disable
     <div className={compact ? "voice-recorder voice-compact" : "voice-recorder voice-primary"}>
       <button type="button" className={`${compact ? "button brief-play" : "mic-button"}${recording ? " is-recording" : ""}`}
         disabled={!recording && (!idle || disabled)} aria-label={label} title={label}
-        onClick={recording ? stop : () => void start(claim, release)}>
+        onClick={recording ? () => { audioPlayer.prime(); stop(); } : () => void start(claim, release)}>
         {recording ? <Square size={compact ? 15 : 21} aria-hidden /> : <Mic size={compact ? 15 : 24} aria-hidden />}
         {compact && (recording ? `Stop · ${seconds}s` : label)}
       </button>
