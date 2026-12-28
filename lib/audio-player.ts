@@ -2,8 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 import type { SpeechLanguage } from "./sarvam/speech-text";
+import { fetchSampleAudio, sampleFallbackAllowed } from "./sample-audio";
 
-export type SpeechClip = { id: string; text: string; language: SpeechLanguage };
+export type SpeechTelemetry = { ms: number; cache?: "HIT" | "MISS"; error?: string; prerecorded?: boolean };
+export type SpeechClip = {
+  id: string; text: string; language: SpeechLanguage;
+  waitForInput?: Promise<void>;
+  fallbackUrl?: string;
+  onTelemetry?: (value: SpeechTelemetry) => void;
+};
 type Phase = "idle" | "loading" | "playing" | "ready" | "error";
 type Playback = { id: string | null; phase: Phase; needsTapToPlay: boolean };
 
@@ -14,6 +21,7 @@ let state = idle;
 let element: HTMLAudioElement | undefined;
 let objectUrl: string | undefined;
 let request: AbortController | undefined;
+let finishInput: (() => void) | undefined;
 let attempt = 0;
 const listeners = new Set<() => void>();
 
@@ -27,10 +35,8 @@ function media() {
   return element;
 }
 
-function release() {
+function releaseMedia() {
   attempt++;
-  request?.abort();
-  request = undefined;
   if (element) {
     element.onended = null;
     element.onerror = null;
@@ -41,6 +47,13 @@ function release() {
   }
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = undefined;
+}
+
+function release() {
+  request?.abort();
+  request = undefined;
+  if (finishInput) finishInput();
+  else releaseMedia();
 }
 
 function stop() {
@@ -91,19 +104,70 @@ async function playLoaded(id: string) {
   }
 }
 
+function playInput(id: string, blob: Blob, onPlayback: (playing: boolean) => void): Promise<void> {
+  if (state.id !== id || state.phase !== "loading" || finishInput) return Promise.resolve();
+  return new Promise((resolve) => {
+    const audio = media();
+    objectUrl = URL.createObjectURL(blob);
+    audio.muted = false;
+    audio.src = objectUrl;
+    const timer = setTimeout(finish, 22_000);
+    function finish() {
+      if (finishInput !== finish) return;
+      finishInput = undefined;
+      clearTimeout(timer);
+      releaseMedia();
+      onPlayback(false);
+      resolve();
+    }
+    finishInput = finish;
+    audio.onended = finish;
+    audio.onerror = finish;
+    void (async () => {
+      try {
+        await audio.play();
+        if (finishInput === finish) onPlayback(true);
+      } catch { finish(); }
+    })();
+  });
+}
+
 async function load(clip: SpeechClip) {
   if (state.id !== clip.id || state.phase !== "loading" || request) return;
   const controller = new AbortController();
   request = controller;
+  const started = performance.now();
+  let report: SpeechTelemetry = { ms: 0 };
   try {
     const response = await fetch("/api/sarvam/tts", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: clip.text, language: clip.language }),
       signal: controller.signal,
-    });
-    if (!response.ok || !response.headers.get("content-type")?.startsWith("audio/")) throw new Error("Voice unavailable.");
-    const blob = await response.blob();
-    if (!blob.size) throw new Error("Voice unavailable.");
+    }).catch(() => undefined);
+    const cache = response?.headers.get("X-Cache");
+    const latency = response?.headers.get("X-Latency-Ms");
+    report = {
+      ms: latency !== null && latency !== undefined && Number.isFinite(Number(latency))
+        ? Number(latency) : Math.round(performance.now() - started),
+      cache: cache === "HIT" || cache === "MISS" ? cache : undefined,
+    };
+    let blob: Blob | undefined;
+    if (response?.ok && response.headers.get("content-type")?.startsWith("audio/")) {
+      blob = await response.blob();
+    } else {
+      const failed = await response?.json().catch(() => undefined);
+      report.error = response
+        ? [`HTTP ${response.status}`, failed?.error?.code, failed?.error?.message].filter(Boolean).join(" · ")
+        : "Could not reach the TTS route.";
+      if (clip.fallbackUrl && (!response || sampleFallbackAllowed(response.status))) {
+        blob = await fetchSampleAudio(clip.fallbackUrl, controller.signal);
+        if (blob?.size) report.prerecorded = true;
+      }
+    }
+    if (controller.signal.aborted || request !== controller) return;
+    clip.onTelemetry?.(report);
+    if (!blob?.size) throw new Error("Voice unavailable.");
+    await clip.waitForInput;
     if (request !== controller || state.id !== clip.id) return;
     objectUrl = URL.createObjectURL(blob);
     const audio = media();
@@ -136,7 +200,7 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export const audioPlayer = { reserve, load, play, prime, stop, cancel };
+export const audioPlayer = { reserve, load, play, prime, stop, cancel, playInput };
 
 export function usePlayback() {
   return useSyncExternalStore(subscribe, () => state, () => idle);

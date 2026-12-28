@@ -30,7 +30,7 @@ type Category = Item["category"];
 type Domain = "food" | "money" | "school" | "health" | "service";
 
 const domains = [
-  { domain: "health", category: "school_health", pattern: /\b(?:medicines?|doctors?|refills?|tablets?|prescriptions?|pharmac(?:y|ies))\b/,
+  { domain: "health", category: "school_health", pattern: /\b(?:medicines?|dawai|dawa|dava|doctors?|refills?|tablets?|prescriptions?|pharmac(?:y|ies))\b/,
     responsibility: /^(?:health|medicines?|doctors?|prescriptions?)$/ },
   { domain: "school", category: "school_health", pattern: /\b(?:school|exams?|homework|circulars?)\b/,
     responsibility: /^(?:school|exams?|homework)$/ },
@@ -73,7 +73,7 @@ function normalize(text: string): string {
 function aliases(profile: Profile): string[] {
   const regionalNames: Record<string, string[]> = {
     amma: ["அம்மா", "अम्मा"], appa: ["அப்பா", "अप्पा"],
-    arun: ["அருண்", "अरुण"], paati: ["பாட்டி", "पाटी"],
+    arun: ["அருண்", "अरुण"], paati: ["பாட்டி", "पाटी", "dadi", "दादी"],
   };
   return [profile.id, ...profile.name.split("/"), ...(regionalNames[profile.id] ?? [])].map(normalize).filter(Boolean);
 }

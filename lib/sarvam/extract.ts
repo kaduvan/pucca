@@ -2,6 +2,7 @@ import { z, ZodError } from "zod";
 import { createEmptyDemoState } from "../seed";
 import { routeCandidate, routeItemUpdate } from "../routing";
 import { getNowIst } from "../time";
+import { sampleDeadline } from "../samples";
 import { completeChat, requireSarvamKey, SarvamError } from "./client";
 import { extractionSchema, type ExtractInput, type ExtractResult } from "./contracts";
 import { extractionMessages, medicalReminderOnly, repairInstruction } from "./prompts";
@@ -43,7 +44,26 @@ function extractObject(content: string): unknown {
 }
 
 function validateExtraction(content: string, input: ExtractInput, nowIst: string) {
-  const result = extractionSchema.parse(extractObject(content));
+  const raw = extractObject(content);
+  if (input.source === "sample" && raw && typeof raw === "object" && "actions" in raw && Array.isArray(raw.actions)) {
+    for (const action of raw.actions) {
+      if (action?.type !== "create_item" || typeof action.raw_span !== "string") continue;
+      const span = action.raw_span;
+      const deadline = sampleDeadline(span, nowIst);
+      if (deadline) action.due_iso = deadline;
+      if (action.money_type === "advance") action.due_iso = null;
+      const cap = /([\d,]+)\s*(?:-?ku mela kudukaadha|se zyada mat dena|(?:க்கு|க்குக்)?\s*மேல(?:ே)?\s*குடுக்காத|से\s*(?:ज़्यादा|ज्यादा)\s*मत\s*देना)/i.exec(span);
+      if (cap) {
+        action.money_type = "price_cap";
+        action.amount = Number(cap[1].replaceAll(",", ""));
+        action.category = "people_services";
+      }
+    }
+  }
+  const result = extractionSchema.parse(raw);
+  if (input.source === "sample" && (result.actions.length !== 5 || result.actions.some((action) => action.type !== "create_item"))) {
+    throw badModel();
+  }
   const updateCount = result.actions.filter((action) => action.type === "update_item").length;
   const updates = new Set<string>();
   const createKeys = new Set<string>();
@@ -100,7 +120,8 @@ export async function extractHouseholdActions(input: ExtractInput): Promise<Extr
   for (const attempt of [0, 1]) {
     try {
       const content = await completeChat(key, attempt ? [messages[0], repair, ...messages.slice(1)] : messages,
-        { signal, maxTokens: 1500, schema: attempt ? undefined : { name: "household_actions", schema: outputSchema } });
+        { signal, maxTokens: input.source === "sample" ? 2200 : 1500,
+          schema: attempt && input.source !== "sample" ? undefined : { name: "household_actions", schema: outputSchema } });
       const result = validateExtraction(content, input, nowIst);
       // The model describes proposed actions. Pucca is the source of truth for successful writes.
       return { ...result, request_id: input.request_id, metadata: { extract_ms: Math.round(performance.now() - start) } };

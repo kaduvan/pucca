@@ -38,7 +38,7 @@ export function snapshotItem(item: Item, entries: readonly MoneyEntry[]): Active
 
 export const extractInputSchema = z.strictObject({
   text: compactText,
-  source: z.enum(["text", "voice"]).optional(),
+  source: z.enum(["text", "voice", "sample"]).optional(),
   active_profile_id: profileIdSchema.nullable(),
   brief_language: briefLanguageSchema,
   active_items: z.array(activeItemSchema).max(maxActiveItems).refine((items) =>

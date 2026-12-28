@@ -103,9 +103,13 @@ export function createDemoStore(storage?: DemoStorage) {
     resetDemo() {
       commit(createEmptyDemoState());
     },
-    applyExtraction(result: ExtractResult, actor: string, activeProfileId?: string) {
+    applyExtraction(result: ExtractResult, actor: string, activeProfileId?: string, replaceItems?: readonly Item[]) {
       if (state.eventLog.some((event) => event.request_id === result.request_id)) return [];
-      let next = state;
+      if (replaceItems && state.items !== replaceItems) throw new Error("The board changed during the sample. Run it again to replace the latest board.");
+      if (replaceItems && (!result.actions.length || result.actions.some((action) => action.type !== "create_item"))) {
+        throw new Error("The sample did not return a fresh set of cards.");
+      }
+      let next = replaceItems ? { ...state, items: [], moneyEntries: [], eventLog: [] } : state;
       const affected: string[] = [];
       const at = getNowIst();
       const activeProfile = state.profiles.find((profile) => profile.id === activeProfileId);

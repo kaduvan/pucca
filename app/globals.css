@@ -200,6 +200,24 @@ a { color: inherit; text-decoration: none; }
 .composer-tools { gap: 7px 12px; }
 .sample-buttons .sample-button { background: #fff8eb; border-color: #ddcdb1; color: #654928; }
 .sample-buttons .sample-button:hover { background: #eddfc6; }
+.sample-option { display: flex; align-items: center; gap: 6px; width: fit-content; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.sample-option input { accent-color: var(--green); }
+.sample-run { display: grid; gap: 8px; margin-top: 11px; padding: 10px; background: var(--white); border: 1px solid var(--line); border-radius: 11px; }
+.sample-run-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; font-size: 13px; }
+.sample-mode-live { color: var(--green-dark); background: var(--mint); }
+.sample-mode-fallback { color: #654928; background: #f5e7cb; }
+.sample-transcript { position: relative; overflow: hidden; padding: 7px 9px; border-radius: 8px; background: #f7f3e9; font-size: 13px; }
+.sample-transcript span { color: var(--muted); font-size: 11px; font-weight: 750; }
+.sample-transcript p { margin-top: 3px; }
+.sample-audio-note, .sample-debug { font-size: 12px; color: var(--muted); }
+.sample-debug summary { cursor: pointer; font-weight: 750; width: fit-content; }
+.sample-debug dl { display: flex; flex-wrap: wrap; gap: 5px 15px; margin: 5px 0; }
+.sample-debug dt { font-weight: 650; }
+.sample-debug dd { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sample-transcript[data-animating="true"]::after { content: ""; position: absolute; bottom: 0; left: 0; width: 28%; height: 2px; background: var(--green); animation: sample-progress 1.4s ease-in-out infinite; }
+  @keyframes sample-progress { from { transform: translateX(-100%); } to { transform: translateX(460%); } }
+}
 @media (max-width: 619px) {
   .sample-buttons { width: 100%; }
   .sample-buttons .sample-button { font-size: 11px; }

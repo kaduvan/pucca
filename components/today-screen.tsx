@@ -2,33 +2,21 @@
 
 import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Play, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { Candidate } from "@/lib/routing";
 import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type BriefInput, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
 import { resolveRelativeDay } from "@/lib/time";
-import { profileName, useWorkspace } from "./pucca-shell";
+import { Modal, profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
 import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
 import SpeechPlayback from "./speech-playback";
+import { useJudgeSample } from "@/hooks/useJudgeSample";
+import { samples, type DemoSample } from "@/lib/samples";
+import type { Item } from "@/lib/types";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
 
-function sampleCandidates(language: "Tanglish" | "Hinglish", nowIst: string): Candidate[] {
-  const tanglish = language === "Tanglish";
-  const due = (day: "today" | "tomorrow", time: string) => `${resolveRelativeDay(day, nowIst)}T${time}:00+05:30`;
-  const samples: Omit<Candidate, "source">[] = [
-    { title: tanglish ? "Amma, breakfast-ku groceries vangidu" : "Amma, breakfast ke liye groceries le aana", category: "food_home", due_at: due("tomorrow", "08:00") },
-    { title: tanglish ? "Appa, cook advance kuduthachu" : "Appa, cook ko advance de diya", category: "money_bills", amount: 2000, money_type: "advance" },
-    { title: tanglish ? "Plumber-ku balance pay pannanum" : "Plumber ka balance pay karna hai", category: "money_bills", amount: 500, money_type: "due", due_at: due("today", "18:00") },
-    { title: tanglish ? "Plumber visit arrange pannu" : "Plumber ka visit arrange karo", category: "people_services", amount: 2500, money_type: "price_cap", due_at: due("tomorrow", "11:00") },
-    { title: tanglish ? "Arun, school circular paathu sollu" : "Arun, school circular dekh lena", category: "school_health", due_at: due("tomorrow", "09:00") },
-    { title: tanglish ? "Paati medicine refill reminder" : "Paati ki medicine refill ka reminder", category: "school_health", confidence: 0.65, due_at: due("today", "08:30") },
-  ];
-  return samples.map((sample) => ({ confidence: 0.93, ...sample, source: "sample" }));
-}
-
-function EveningBrief({ voice }: { voice: VoiceControls }) {
+function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: SpeechClip }) {
   const { visibleItems, briefLanguage, nowIst, store, activeProfile } = useWorkspace();
   const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string }>();
   const [busy, setBusy] = useState(false);
@@ -60,7 +48,7 @@ function EveningBrief({ voice }: { voice: VoiceControls }) {
     done: compact(done), pending: compact(pending), unconfirmed: compact(unconfirmed), tomorrow: compact(dueTomorrow),
   };
   const fingerprint = JSON.stringify([activeProfile?.id, body]);
-  const currentBrief = brief?.fingerprint === fingerprint ? brief.clip : undefined;
+  const currentBrief = cached ?? (brief?.fingerprint === fingerprint ? brief.clip : undefined);
 
   async function playBrief() {
     if (request.current || voice.disabled || currentBrief) return;
@@ -109,6 +97,7 @@ function EveningBrief({ voice }: { voice: VoiceControls }) {
       </button>}
       {error && <p className="brief-reply" role="alert">{error}</p>}
       {currentBrief && <div className="brief-reply">
+        {cached && <strong>Cached sample brief</strong>}
         <p role="status">{currentBrief.text}</p>
         <SpeechPlayback clip={currentBrief} kind="Brief" disabled={voice.disabled} />
       </div>}
@@ -118,7 +107,7 @@ function EveningBrief({ voice }: { voice: VoiceControls }) {
 }
 
 export default function TodayScreen() {
-  const { store, activeProfile, visibleItems, nowIst, actor, briefLanguage, notify } = useWorkspace();
+  const { store, activeProfile, visibleItems, actor, briefLanguage, notify, selectProfile } = useWorkspace();
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
@@ -127,8 +116,19 @@ export default function TodayScreen() {
   const voiceLock = useRef<"dump" | "brief" | undefined>(undefined);
   const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "clarify_question"> & { clip: SpeechClip; elapsed?: number }>();
   const [highlighted, setHighlighted] = useState<string[]>([]);
+  const [sampleToReplace, setSampleToReplace] = useState<DemoSample>();
+  const [transcribeSamples, setTranscribeSamples] = useState(false);
+  const [cachedBrief, setCachedBrief] = useState<{ clip: SpeechClip; items: readonly Item[] }>();
+  const [debug, setDebug] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const previousRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const judgeSample = useJudgeSample(store.getSnapshot, ({ result, clip, fallbackBrief }, baseline) => {
+    setHighlighted(store.applyExtraction(result, "Household", undefined, baseline));
+    setCachedBrief(fallbackBrief ? { clip: fallbackBrief, items: store.getSnapshot().items } : undefined);
+    setReply({ intent: result.intent, clip, clarify_question: result.clarify_question });
+    selectProfile("all");
+    setFilter("All");
+  });
 
   useEffect(() => () => {
     inFlight.current?.abort();
@@ -147,7 +147,7 @@ export default function TodayScreen() {
   });
 
   async function submitDump(value: string, source: "text" | "voice") {
-    if (inFlight.current || voiceLock.current) return false;
+    if (inFlight.current || voiceLock.current || judgeSample.busy) return false;
     const text = value.trim();
     if (!text) {
       setInputError("Add a task or paste a household dump first.");
@@ -217,7 +217,7 @@ export default function TodayScreen() {
   }
 
   function claimVoice(id: "dump" | "brief") {
-    if (voiceLock.current || inFlight.current) return false;
+    if (voiceLock.current || inFlight.current || judgeSample.busy) return false;
     voiceLock.current = id;
     audioPlayer.stop();
     setVoiceOwner(id);
@@ -238,12 +238,20 @@ export default function TodayScreen() {
     void submitDump(dump, "text");
   }
 
-  function playSample(language: "Tanglish" | "Hinglish") {
-    const candidates = sampleCandidates(language, nowIst);
-    for (const candidate of candidates) store.createItem(candidate, actor);
-    setFilter("All");
-    notify(`${language} demo items routed. Audio playback is a placeholder.`);
+  function startSample(sample: DemoSample) {
+    setSampleToReplace(undefined);
+    setInputError("");
+    setReply(undefined);
+    setDebug(new URLSearchParams(window.location.search).get("debug") === "1");
+    void judgeSample.start(sample, transcribeSamples);
   }
+
+  function playSample(sample: DemoSample) {
+    if (judgeSample.busy || inFlight.current || voiceLock.current) return;
+    if (store.getSnapshot().items.length) setSampleToReplace(sample);
+    else startSample(sample);
+  }
+  const { run } = judgeSample;
 
   return (
     <>
@@ -259,13 +267,13 @@ export default function TodayScreen() {
         <form onSubmit={submit}>
           <div className="composer-input">
             <VoiceRecorder claim={() => claimVoice("dump")} release={releaseVoice}
-              disabled={busy || voiceOwner === "brief"} onRun={routeVoice} />
+              disabled={busy || judgeSample.busy || voiceOwner === "brief"} onRun={routeVoice} />
             <div className="input-wrap">
               <label htmlFor="household-dump" className="sr-only">Household dump</label>
               <textarea id="household-dump" rows={2} value={dump} maxLength={1500} disabled={busy} aria-describedby={inputError ? "dump-error" : undefined}
                 aria-invalid={Boolean(inputError)} placeholder="Groceries tomorrow. Pay the electricity bill ₹500…" onChange={(event) => { setDump(event.target.value); setInputError(""); }} />
             </div>
-            <button className="button primary submit-button" type="submit" disabled={busy || Boolean(voiceOwner)}>
+            <button className="button primary submit-button" type="submit" disabled={busy || judgeSample.busy || Boolean(voiceOwner)}>
               {busy ? "Routing…" : "Submit"} <ChevronRight size={17} aria-hidden />
             </button>
           </div>
@@ -281,10 +289,39 @@ export default function TodayScreen() {
         <div className="composer-tools">
           <button className="button compact" type="button" onClick={() => notify("Notice Upload is a placeholder in this demo.")}><FileUp size={16} aria-hidden />Notice Upload</button>
           <div className="sample-buttons">
-            <button className="button compact sample-button" type="button" disabled={busy} onClick={() => playSample("Tanglish")}><Play size={14} aria-hidden />Play Tanglish Dump</button>
-            <button className="button compact sample-button" type="button" disabled={busy} onClick={() => playSample("Hinglish")}><Play size={14} aria-hidden />Play Hinglish Dump</button>
+            {Object.values(samples).map((sample) => <button key={sample.id} className="button compact sample-button" type="button"
+              disabled={busy || judgeSample.busy || Boolean(voiceOwner)} onClick={() => playSample(sample)}>
+              <Play size={14} aria-hidden />Play {sample.label}
+            </button>)}
           </div>
         </div>
+        <label className="sample-option"><input type="checkbox" checked={transcribeSamples} disabled={judgeSample.busy}
+          onChange={(event) => setTranscribeSamples(event.target.checked)} /> Transcribe sample audio if available</label>
+        {run && <div className="sample-run">
+          <div className="sample-run-heading">
+            <strong>{run.sample.label}</strong>
+            {run.mode && <span className={`tag sample-mode-${run.mode.toLowerCase()}`}>
+              {run.mode === "Live" ? "Live Sarvam Pipeline" : "Cached fallback used (live API slow/unavailable)"}
+            </span>}
+          </div>
+          <div className="sample-transcript" data-animating={run.animating || run.playing}>
+            <span role="status">{run.playing ? "Playing sample audio" : run.animating ? "Reading sample transcript" : "Sample transcript"}</span>
+            <p>{run.transcript}</p>
+          </div>
+          {run.error && <p className="input-error" role="alert">{run.error}</p>}
+          {run.tts?.prerecorded && <p className="sample-audio-note">Playing the prerecorded fallback reply.</p>}
+          {debug && <details className="sample-debug" open>
+            <summary>Pipeline timings</summary>
+            <dl>
+              <div><dt>STT ms</dt><dd>{run.sttMs ?? "—"}</dd></div>
+              <div><dt>Extract ms</dt><dd>{run.extractMs ?? "—"}</dd></div>
+              <div><dt>TTS ms</dt><dd>{run.tts?.ms ?? "—"}</dd></div>
+              <div><dt>Cache HIT/MISS</dt><dd>{run.tts?.cache ?? "—"}</dd></div>
+              <div><dt>Mode (Live/Fallback)</dt><dd>{run.mode ?? "—"}</dd></div>
+            </dl>
+            {[run.sttError, run.extractError, run.tts?.error].filter(Boolean).map((error) => <p key={error}>{error}</p>)}
+          </details>}
+        </div>}
       </section>
       <div className="board-layout">
         <section aria-labelledby="board-title" className="board">
@@ -316,11 +353,18 @@ export default function TodayScreen() {
             </div>
           ) : <p className="empty-inline"><Sparkles size={16} aria-hidden />No items match this filter.</p>}
         </section>
-        <EveningBrief voice={{
+        <EveningBrief cached={!activeProfile && cachedBrief?.items === store.state.items ? cachedBrief.clip : undefined} voice={{
           claim: () => claimVoice("brief"), release: releaseVoice,
-          disabled: busy || Boolean(voiceOwner), onRun: routeVoice,
+          disabled: busy || judgeSample.busy || Boolean(voiceOwner), onRun: routeVoice,
         }} />
       </div>
+      {sampleToReplace && <Modal title="Replace board with sample?" close={() => setSampleToReplace(undefined)}>
+        <p className="modal-description">This replaces the current cards, money entries, and history with the {sampleToReplace.label}.</p>
+        <div className="modal-actions">
+          <button className="button" type="button" onClick={() => setSampleToReplace(undefined)}>Keep board</button>
+          <button className="button primary" type="button" onClick={() => startSample(sampleToReplace)}>Replace board</button>
+        </div>
+      </Modal>}
     </>
   );
 }
