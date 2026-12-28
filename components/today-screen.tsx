@@ -1,25 +1,15 @@
 "use client";
 
 import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Mic, Play, Sparkles, TriangleAlert } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Candidate } from "@/lib/routing";
+import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { resolveRelativeDay } from "@/lib/time";
 import { profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
-
-function mockCandidates(text: string, nowIst: string): Candidate[] {
-  return text.split(/[\n;]+|(?<=[.!?])\s+/).map((line) => line.trim()).filter(Boolean).map((title) => {
-    const relative = /\b(today|tomorrow|friday)\b/i.exec(title)?.[1]?.toLowerCase();
-    const day = relative === "today" || relative === "tomorrow" || relative === "friday" ? relative : undefined;
-    const amount = /-?₹\s*-?[\d,]+(?:\.\d+)?\s*k?|-?[\d,]+(?:\.\d+)?\s*k?\s*(?:rupees?|inr)\b/i.exec(title)?.[0];
-    return {
-      title, source: "text", confidence: 0.6, amount,
-      due_at: day ? `${resolveRelativeDay(day, nowIst)}T18:00:00+05:30` : undefined,
-    };
-  });
-}
+const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
 
 function sampleCandidates(language: "Tanglish" | "Hinglish", nowIst: string): Candidate[] {
   const tanglish = language === "Tanglish";
@@ -64,10 +54,22 @@ function EveningBrief() {
 }
 
 export default function TodayScreen() {
-  const { store, activeProfile, visibleItems, nowIst, actor, notify } = useWorkspace();
+  const { store, activeProfile, visibleItems, nowIst, actor, briefLanguage, notify } = useWorkspace();
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "spoken_reply" | "clarify_question"> & { elapsed?: number }>();
+  const [highlighted, setHighlighted] = useState<string[]>([]);
+  const inFlight = useRef<AbortController | null>(null);
+  const previousRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+
+  useEffect(() => () => inFlight.current?.abort(), []);
+  useEffect(() => {
+    if (!highlighted.length) return;
+    const timer = window.setTimeout(() => setHighlighted([]), 2800);
+    return () => window.clearTimeout(timer);
+  }, [highlighted]);
   const items = visibleItems.filter((item) => {
     if (filter === "Needs Confirmation") return item.status === "needs_confirmation";
     if (filter === "Pending") return isPending(item);
@@ -75,24 +77,64 @@ export default function TodayScreen() {
     return true;
   });
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!dump.trim()) {
+    if (inFlight.current) return;
+    const text = dump.trim();
+    if (!text) {
       setInputError("Add a task or paste a household dump first.");
       return;
     }
-    const failed: string[] = [];
-    for (const candidate of mockCandidates(dump, nowIst)) {
-      try {
-        store.createItem(candidate, actor);
-      } catch {
-        failed.push(candidate.title);
+    const profile = profileIdSchema.safeParse(activeProfile?.id);
+    const body: Omit<ExtractInput, "request_id"> = {
+      text,
+      active_profile_id: profile.success ? profile.data : null,
+      brief_language: languageIds[briefLanguage],
+      active_items: visibleItems.filter((item) => item.status !== "cancelled")
+        .slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries)),
+    };
+    const fingerprint = JSON.stringify(body);
+    const requestId = previousRequest.current?.fingerprint === fingerprint
+      ? previousRequest.current.id : crypto.randomUUID();
+    previousRequest.current = { fingerprint, id: requestId };
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setBusy(true);
+    setInputError("");
+    setReply(undefined);
+
+    try {
+      const response = await fetch("/api/sarvam/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, request_id: requestId }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => undefined) as ApiFailure | undefined;
+        throw new Error(failure?.error.message ?? "Pucca could not route this dump. Try again.");
+      }
+      const result = await response.json() as ExtractResult;
+      if (controller.signal.aborted || inFlight.current !== controller) return;
+      if (result.request_id !== requestId) throw new Error("Received a reply for another dump. Try again.");
+      if (result.intent === "actions") {
+        setHighlighted(store.applyExtraction(result, actor, activeProfile?.id));
+        setFilter("All");
+        setDump("");
+      }
+      setReply({
+        intent: result.intent, spoken_reply: result.spoken_reply, clarify_question: result.clarify_question,
+        elapsed: new URLSearchParams(window.location.search).get("debug") === "1" ? result.metadata.extract_ms : undefined,
+      });
+      previousRequest.current = null;
+    } catch (error) {
+      if (!controller.signal.aborted) setInputError(error instanceof Error ? error.message : "Could not submit the dump.");
+    } finally {
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        if (!controller.signal.aborted) setBusy(false);
       }
     }
-    setDump(failed.join("\n"));
-    setFilter("All");
-    setInputError(failed.length ? "Add a category keyword such as groceries, bill, plumber, school, or medicine to the remaining lines." : "");
-    if (!failed.length) notify("Items routed locally.");
   }
 
   function playSample(language: "Tanglish" | "Hinglish") {
@@ -111,25 +153,33 @@ export default function TodayScreen() {
       <section className="composer" aria-labelledby="composer-title">
         <div className="composer-heading">
           <div><h2 id="composer-title">What needs doing?</h2><p>Drop tasks, payments, and reminders in one go.</p></div>
-          <span className="local-tag"><span aria-hidden />Local demo</span>
+          <span className="local-tag"><span aria-hidden />Typed routing</span>
         </div>
         <form onSubmit={submit}>
           <div className="composer-input">
             <button className="mic-button" type="button" aria-label="Microphone" onClick={() => notify("Microphone recording is a placeholder in this demo.")}><Mic size={25} aria-hidden /></button>
             <div className="input-wrap">
               <label htmlFor="household-dump" className="sr-only">Household dump</label>
-              <textarea id="household-dump" rows={2} value={dump} maxLength={4000} aria-describedby={inputError ? "dump-error" : undefined}
+              <textarea id="household-dump" rows={2} value={dump} maxLength={1500} disabled={busy} aria-describedby={inputError ? "dump-error" : undefined}
                 aria-invalid={Boolean(inputError)} placeholder="Groceries tomorrow. Pay the electricity bill ₹500…" onChange={(event) => { setDump(event.target.value); setInputError(""); }} />
             </div>
-            <button className="button primary submit-button" type="submit">Submit <ChevronRight size={17} aria-hidden /></button>
+            <button className="button primary submit-button" type="submit" disabled={busy}>
+              {busy ? "Routing…" : "Submit"} <ChevronRight size={17} aria-hidden />
+            </button>
           </div>
           {inputError && <p className="input-error" id="dump-error" role="alert">{inputError}</p>}
         </form>
+        {reply && <div className={`extract-reply extract-${reply.intent}`} role="status">
+          <strong>{reply.intent === "clarify" ? "Pucca needs a detail" : reply.intent === "out_of_scope" ? "Outside Pucca’s scope" : "Pucca’s reply"}</strong>
+          <p>{reply.spoken_reply}</p>
+          {reply.clarify_question && reply.clarify_question !== reply.spoken_reply && <p>{reply.clarify_question}</p>}
+          {reply.elapsed !== undefined && <small>Extraction · {reply.elapsed} ms</small>}
+        </div>}
         <div className="composer-tools">
           <button className="button compact" type="button" onClick={() => notify("Notice Upload is a placeholder in this demo.")}><FileUp size={16} aria-hidden />Notice Upload</button>
           <div className="sample-buttons">
-            <button className="button compact sample-button" type="button" onClick={() => playSample("Tanglish")}><Play size={14} aria-hidden />Play Tanglish Dump</button>
-            <button className="button compact sample-button" type="button" onClick={() => playSample("Hinglish")}><Play size={14} aria-hidden />Play Hinglish Dump</button>
+            <button className="button compact sample-button" type="button" disabled={busy} onClick={() => playSample("Tanglish")}><Play size={14} aria-hidden />Play Tanglish Dump</button>
+            <button className="button compact sample-button" type="button" disabled={busy} onClick={() => playSample("Hinglish")}><Play size={14} aria-hidden />Play Hinglish Dump</button>
           </div>
         </div>
       </section>
@@ -143,7 +193,7 @@ export default function TodayScreen() {
             {filters.map((option) => <button key={option} type="button" aria-pressed={option === filter} onClick={() => setFilter(option)}>{option}</button>)}
           </div>
           {items.length > 0 ? (
-            <div className="routing-grid">{items.map((item) => <RoutingCard key={item.id} item={item} />)}</div>
+            <div className="routing-grid">{items.map((item) => <RoutingCard key={item.id} item={item} highlighted={highlighted.includes(item.id)} />)}</div>
           ) : visibleItems.length === 0 ? (
             <div className="empty-state">
               <span className="empty-icon"><ClipboardList size={29} aria-hidden /></span>

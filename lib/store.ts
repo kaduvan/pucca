@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { parseIndianAmount, routeCandidate, type Candidate } from "./routing";
+import { canProfileViewItem, parseIndianAmount, routeCandidate, type Candidate } from "./routing";
+import { snapshotItem, type ExtractResult } from "./sarvam/contracts";
 import { createEmptyDemoState } from "./seed";
 import { getNowIst } from "./time";
 import { demoStateSchema, statusSchema, type DemoState, type EventLog, type Item } from "./types";
@@ -101,6 +102,59 @@ export function createDemoStore(storage?: DemoStorage) {
     },
     resetDemo() {
       commit(createEmptyDemoState());
+    },
+    applyExtraction(result: ExtractResult, actor: string, activeProfileId?: string) {
+      if (state.eventLog.some((event) => event.request_id === result.request_id)) return [];
+      let next = state;
+      const affected: string[] = [];
+      const at = getNowIst();
+      const activeProfile = state.profiles.find((profile) => profile.id === activeProfileId);
+      const event = (item_id: string, action: EventLog["action"], details?: string) => {
+        next = appendItemEvent(next, { item_id, action, details, at, actor, request_id: result.request_id });
+      };
+
+      for (const action of result.actions) {
+        if (action.type === "create_item") {
+          if (next.items.some((item) => item.id === action.item.id)) continue;
+          next = {
+            ...next,
+            items: [...next.items, action.item],
+            moneyEntries: action.moneyEntry ? [...next.moneyEntries, action.moneyEntry] : next.moneyEntries,
+          };
+          event(action.item.id, "create");
+          event(action.item.id, "route", action.item.owner_id);
+          affected.push(action.item.id);
+          continue;
+        }
+
+        const id = action.target.id;
+        const current = next.items.find((item) => item.id === id);
+        if (!current || (activeProfile && !canProfileViewItem(activeProfile, current)) ||
+          JSON.stringify(snapshotItem(current, next.moneyEntries)) !== JSON.stringify(action.target)) {
+          throw new Error("An item changed while Pucca was routing. Submit again to use the latest board.");
+        }
+        if (!Object.keys(action.patch).length && !action.money) continue;
+        const updated: Item = { ...current, ...action.patch };
+        if (action.patch.status && action.patch.status !== "needs_confirmation") updated.needs_confirmation_reason = undefined;
+        next = { ...next, items: next.items.map((item) => item.id === id ? updated : item) };
+        if (action.patch.owner_id) event(id, "reassign", `${action.patch.owner_id}: ${action.note}`);
+        if (action.patch.status) event(id, action.patch.status === "confirmed" ? "confirm" : "status", action.note);
+        if (action.patch.due_at) event(id, "reschedule", action.note);
+        if (action.money) {
+          const entry = next.moneyEntries.find((money) => money.item_id === id);
+          const updatedEntry = { ...action.money, id: entry?.id ?? `${id}:money`, item_id: id };
+          next = {
+            ...next,
+            moneyEntries: entry
+              ? next.moneyEntries.map((money) => money.id === entry.id ? updatedEntry : money)
+              : [...next.moneyEntries, updatedEntry],
+          };
+          event(id, "adjust", action.note);
+        }
+        affected.push(id);
+      }
+      if (next !== state) commit(next);
+      return affected;
     },
     createItem(candidate: Candidate, actor?: string): Item {
       const id = crypto.randomUUID();

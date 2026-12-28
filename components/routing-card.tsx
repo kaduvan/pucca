@@ -43,12 +43,12 @@ export function StatusChip({ item }: { item: Item }) {
   return <span className={`status-chip status-${status}`}><Icon size={14} aria-hidden />{label}</span>;
 }
 
-export default function RoutingCard({ item }: { item: Item }) {
+export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
   const { store, actor, history, notify, act, changeItem } = useWorkspace();
   const active = item.status !== "done" && item.status !== "cancelled";
   const entries = store.state.moneyEntries.filter((entry) => entry.item_id === item.id);
   return (
-    <article className="routing-card">
+    <article className={`routing-card${highlighted ? " routing-card-highlighted" : ""}`}>
       <div className="card-top">
         <OwnerBadge id={item.owner_id} />
         <StatusChip item={item} />

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ActiveItem, ModelUpdate, ValidatedUpdate } from "./sarvam/contracts";
 import {
   amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, sourceSchema,
   timestampSchema, visibilitySchema,
@@ -15,6 +16,10 @@ export const candidateSchema = z.object({
   confidence: confidenceSchema.optional(),
   owner_hint: z.string().trim().min(1).optional(),
   due_at: timestampSchema.optional(),
+  remind_at: timestampSchema.optional(),
+  raw_span: z.string().trim().min(1).optional(),
+  related_person_name: z.string().trim().min(1).optional(),
+  needs_confirmation_reason: z.string().trim().min(1).optional(),
   amount: z.unknown().optional(),
   money_type: moneyTypeSchema.exclude(["settled"]).optional(),
   visibility: visibilitySchema.optional(),
@@ -66,7 +71,11 @@ function normalize(text: string): string {
 }
 
 function aliases(profile: Profile): string[] {
-  return [profile.id, ...profile.name.split("/")].map(normalize).filter(Boolean);
+  const regionalNames: Record<string, string[]> = {
+    amma: ["அம்மா", "अम्मा"], appa: ["அப்பா", "अप्पा"],
+    arun: ["அருண்", "अरुण"], paati: ["பாட்டி", "पाटी"],
+  };
+  return [profile.id, ...profile.name.split("/"), ...(regionalNames[profile.id] ?? [])].map(normalize).filter(Boolean);
 }
 
 function mentionsProfile(text: string, profile: Profile): boolean {
@@ -114,7 +123,7 @@ export function routeCandidate(
 ): { item: Item; moneyEntry?: MoneyEntry } {
   const candidate = candidateSchema.parse(input);
   timestampSchema.parse(context.nowIst);
-  const text = [candidate.title, candidate.details].filter(Boolean).join(" ");
+  const text = [candidate.raw_span, candidate.title, candidate.details].filter(Boolean).join(" ");
   const normalized = normalize(text);
   const matched = domains.filter((rule) => rule.pattern.test(normalized));
   const category = candidate.category ?? matched[0]?.category;
@@ -125,12 +134,12 @@ export function routeCandidate(
   const isMedical = matched.some((entry) => entry.domain === "health");
   const owners = resolveOwner(
     profiles.filter((profile) => profile.household_id === context.householdId),
-    text, rule?.domain, candidate.owner_hint,
+    candidate.raw_span ?? text, rule?.domain, candidate.owner_hint,
   );
   const owner = owners.length === 1 ? owners[0] : undefined;
   const sensitive = category === "money_bills" || category === "school_health" || isMedical;
   const amount = parseIndianAmount(candidate.amount);
-  const hasSpendingCap = /\b(?:price cap|spending (?:cap|limit|ceiling)|budget cap)\b/.test(normalized);
+  const hasSpendingCap = /\b(?:price cap|spending (?:cap|limit|ceiling)|budget cap|mela kudukaadha|se zyada mat dena)\b/.test(normalized);
   const inferredMoneyType = moneyTypeKeywords.find(([, pattern]) => pattern.test(normalized))?.[0];
   const moneyType = hasSpendingCap ? "price_cap" : candidate.money_type ??
     (category === "money_bills" ? inferredMoneyType ?? "due" : undefined);
@@ -142,6 +151,7 @@ export function routeCandidate(
   if (sensitive && !owner) reasons.push(owners.length > 1 ? "Owner is ambiguous" : "Owner is missing");
   if (candidate.amount !== undefined && amount === undefined) reasons.push("Amount is invalid");
   if (moneyType && candidate.amount === undefined) reasons.push("Amount is missing");
+  if (candidate.needs_confirmation_reason) reasons.push(candidate.needs_confirmation_reason);
 
   let visibility: Item["visibility"] = candidate.visibility ?? "household";
   if (category === "money_bills" && moneyType && privateMoneyTypes.has(moneyType)) {
@@ -159,6 +169,9 @@ export function routeCandidate(
     status: reasons.length ? "needs_confirmation" : "confirmed",
     owner_id: owner?.id,
     due_at: candidate.due_at,
+    remind_at: candidate.remind_at,
+    raw_span: candidate.raw_span,
+    related_person_name: candidate.related_person_name,
     visibility,
     confidence: candidate.confidence,
     needs_confirmation_reason: reasons.length ? reasons.join(". ") : undefined,
@@ -169,6 +182,46 @@ export function routeCandidate(
     ? undefined
     : { id: `${item.id}:money`, item_id: item.id, type: moneyType, amount };
   return { item, moneyEntry };
+}
+
+export function routeItemUpdate(
+  action: ModelUpdate, target: ActiveItem, profiles: readonly Profile[], text = "",
+): ValidatedUpdate {
+  if (action.target_item_id !== target.id) throw new Error("Update target does not match.");
+  const patch: ValidatedUpdate["patch"] = {};
+  let money: ValidatedUpdate["money"];
+  const explicitTransfer = /\bkitta illa\b.*\bkitta podu\b/i.test(text)
+    ? profiles.filter((profile) => mentionsProfile(text, profile))
+    : [];
+  const newOwner = explicitTransfer.length === 1 && action.new_owner_profile_id
+    ? explicitTransfer[0].id
+    : action.new_owner_profile_id;
+  const ownerId = newOwner ?? target.owner_profile_id;
+  if (ownerId && !profiles.some((profile) => profile.id === ownerId)) throw new Error("Unknown owner.");
+  if (newOwner && newOwner !== target.owner_profile_id) {
+    patch.owner_id = newOwner;
+  }
+  if (action.new_due_iso && action.new_due_iso !== target.due_at) {
+    patch.due_at = timestampSchema.parse(action.new_due_iso);
+  }
+  if (action.new_amount !== undefined) {
+    const amount = parseIndianAmount(action.new_amount);
+    const type = target.money_type ?? (target.category === "money_bills" ? "due" : undefined);
+    if (amount === undefined || !type) throw new Error("Update has no valid amount or money type.");
+    if (amount !== target.amount) money = { amount, type };
+  }
+  if (action.new_status && action.new_status !== target.status) {
+    const sensitive = target.category === "money_bills" || target.category === "school_health";
+    if (action.new_status === "confirmed" && sensitive && !ownerId) throw new Error("Confirmation requires an owner.");
+    if (action.new_status === "confirmed" && target.category === "money_bills" &&
+      (money?.amount ?? target.amount) === null) throw new Error("Payment confirmation requires an amount.");
+    patch.status = action.new_status;
+    patch.needs_confirmation_reason = action.new_status === "needs_confirmation" ? action.note : undefined;
+  }
+  if ((target.status === "done" || target.status === "cancelled") && (Object.keys(patch).length || money)) {
+    throw new Error("This item is already closed.");
+  }
+  return { type: "update_item", target, patch, money, note: action.note };
 }
 
 export function canProfileViewItem(profile: Profile, item: Item): boolean {

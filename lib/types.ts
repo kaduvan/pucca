@@ -63,6 +63,9 @@ export const itemSchema = z.object({
   source: sourceSchema,
   owner_id: idSchema.optional(),
   due_at: timestampSchema.optional(),
+  remind_at: timestampSchema.optional(),
+  raw_span: textSchema.optional(),
+  related_person_name: textSchema.optional(),
   confidence: confidenceSchema.optional(),
   needs_confirmation_reason: z.string().optional(),
   safety_note: z.string().optional(),
@@ -79,8 +82,9 @@ export const moneyEntrySchema = z.object({
 export const eventLogSchema = z.object({
   id: idSchema,
   item_id: idSchema,
-  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle", "adjust", "undo"]),
+  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle", "adjust", "undo", "reschedule"]),
   actor: textSchema.optional(),
+  request_id: z.uuid().optional(),
   at: timestampSchema,
   details: textSchema.optional(),
 });
