@@ -6,7 +6,7 @@ import { CalendarDays, House, Inbox, RotateCcw, WalletCards, X } from "lucide-re
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { canProfileViewItem } from "@/lib/routing";
 import { useDemoHydrated, useDemoStore } from "@/lib/store";
-import { formatIstShort, getNowIst } from "@/lib/time";
+import { formatIstAudit, getNowIst } from "@/lib/time";
 import type { Item, Profile } from "@/lib/types";
 
 const views = [
@@ -73,13 +73,13 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   const store = useDemoStore();
   const hydrated = useDemoHydrated();
   const [, setTick] = useState(0);
-  const [profileId, selectProfile] = useState("all");
+  const [profileId, setProfileId] = useState("all");
   const [briefLanguage, setBriefLanguage] = useState<BriefLanguage>("Tanglish");
   const [historyId, setHistoryId] = useState<string>();
   const [resetOpen, setResetOpen] = useState(false);
   const [resetCount, setResetCount] = useState(0);
   const [message, setMessage] = useState<{ text: string }>();
-  const [undo, setUndo] = useState<{ text: string; run: () => void }>();
+  const [undo, setUndo] = useState<{ text: string; expires: number; run: () => void }>();
   const activeProfile = store.state.profiles.find((profile) => profile.id === profileId);
   const visibleItems = activeProfile
     ? store.state.items.filter((item) => canProfileViewItem(activeProfile, item))
@@ -100,7 +100,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(undefined), 6000);
+    const timer = window.setTimeout(() => setUndo(undefined), Math.max(0, undo.expires - performance.now()));
     return () => window.clearTimeout(timer);
   }, [undo]);
 
@@ -117,8 +117,21 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
     }
   }
 
+  function selectProfile(id: string) {
+    if (id !== profileId) {
+      setUndo(undefined);
+      setHistoryId(undefined);
+    }
+    setProfileId(id);
+  }
+
   function changeItem(item: Item, field: "owner_id" | "status", value: string) {
     act(() => {
+      const before = store.getSnapshot().items.find((entry) => entry.id === item.id);
+      if (!before || (activeProfile && !canProfileViewItem(activeProfile, before))) {
+        throw new Error("This item is no longer visible in your profile.");
+      }
+      if (before[field] === value) return;
       let text: string;
       if (field === "owner_id") {
         store.reassignItem(item.id, value, actor);
@@ -128,8 +141,13 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
         store.setItemStatus(item.id, status, actor);
         text = status === "done" ? "Marked done." : "Item cancelled.";
       }
-      const after = store.getSnapshot().items.find((entry) => entry.id === item.id);
-      if (after) setUndo({ text, run: () => store.undoItemChange(item, after, field, actor) });
+      const { items, eventLog } = store.getSnapshot();
+      const after = items.find((entry) => entry.id === item.id);
+      const last = eventLog.findLast((event) => event.item_id === item.id);
+      if (after && last) setUndo({
+        text, expires: performance.now() + 6000,
+        run: () => store.undoItemChange(before, after, field, actor, last.id),
+      });
     });
   }
 
@@ -207,9 +225,9 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               .map((event) => (
                 <li key={event.id}>
                   <strong>{event.actor ?? "Pucca"}</strong>
-                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled" }[event.action]}</span>
-                  <time dateTime={event.at}>{formatIstShort(event.at)} IST</time>
-                  <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details.replaceAll("_", " ") : "—"}</p>
+                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled" }[event.action]}</span>
+                  <time dateTime={event.at}>{formatIstAudit(event.at)} IST</time>
+                  <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details : "No note recorded."}</p>
                 </li>
               ))}
           </ol>
@@ -237,7 +255,11 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
       <div className="toast-region" aria-live="polite" aria-atomic="false">
         {message && <div className="toast">{message.text}</div>}
         {undo && <div className="toast">{undo.text}
-          <button type="button" onClick={() => { setUndo(undefined); act(undo.run, "Change undone."); }}>Undo</button>
+          <button type="button" onClick={() => {
+            setUndo(undefined);
+            if (performance.now() < undo.expires) act(undo.run, "Change undone.");
+            else notify("The undo window has closed.");
+          }}>Undo</button>
         </div>}
       </div>
     </WorkspaceContext.Provider>

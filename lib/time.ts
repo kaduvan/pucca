@@ -20,6 +20,10 @@ const shortFormatter = new Intl.DateTimeFormat("en-IN", {
   hour12: true,
 });
 
+const auditFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium",
+});
+
 export function getNowIst(now = new Date()): string {
   const parts = Object.fromEntries(
     istFormatter.formatToParts(now).map(({ type, value }) => [type, value]),
@@ -38,6 +42,10 @@ export function resolveRelativeDay(day: "today" | "tomorrow" | "friday", nowIst:
 
 export function formatIstShort(iso: string): string {
   return shortFormatter.format(new Date(timestampSchema.parse(iso)));
+}
+
+export function formatIstAudit(iso: string): string {
+  return auditFormatter.format(new Date(timestampSchema.parse(iso)));
 }
 
 export function isOverdue(item: Pick<Item, "status" | "due_at">, nowIst: string): boolean {

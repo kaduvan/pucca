@@ -162,7 +162,7 @@ test("create, route, confirm, reassign, status, and settle persist an audit trai
   store.settleMoneyEntry(`${item.id}:money`);
   const saved = createDemoStore(storage).getSnapshot();
   assert.deepEqual(saved.eventLog.map((event) => event.action), [
-    "create", "route", "route", "reassign", "confirm", "status", "settle",
+    "create", "route", "route", "reassign", "confirm", "done", "settle",
   ]);
   assert.equal(saved.items[0].owner_id, "arun");
   assert.deepEqual(computeMoneySummary(saved.items, saved.moneyEntries), { totalPaid: 500, totalDue: 0 });

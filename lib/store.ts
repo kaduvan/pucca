@@ -2,10 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { canProfileViewItem, parseIndianAmount, routeCandidate, type Candidate } from "./routing";
+import { canProfileViewItem, routeCandidate, type Candidate } from "./routing";
+import { parseManualAmount, parseManualDue, settlementNoteSchema } from "./manual-edits";
 import { snapshotItem, type ExtractResult } from "./sarvam/contracts";
 import { createEmptyDemoState } from "./seed";
-import { getNowIst } from "./time";
+import { formatIstShort, getNowIst } from "./time";
 import { demoStateSchema, statusSchema, type DemoState, type EventLog, type Item } from "./types";
 
 export const DEMO_STORAGE_KEY = "pucca.demo";
@@ -55,7 +56,29 @@ export function appendItemEvent(
   state: DemoState,
   event: Omit<EventLog, "id">,
 ): DemoState {
-  return { ...state, eventLog: [...state.eventLog, { ...event, id: crypto.randomUUID() }] };
+  const notes: Record<EventLog["action"], string> = {
+    create: "Captured item.", route: "Routed item.", confirm: "Confirmed item.", reassign: "Changed owner.",
+    status: "Changed status.", remind: "Recorded a reminder.", done: "Marked done.", cancel: "Cancelled item.",
+    settle: "Settled payment.", adjust: "Updated amount.", undo: "Reverted the previous change.", reschedule: "Changed due date.",
+  };
+  const logged = {
+    ...event, id: crypto.randomUUID(), actor: event.actor?.trim() || "Pucca",
+    details: event.details?.trim() || notes[event.action],
+  };
+  return { ...state, eventLog: [...state.eventLog, logged] };
+}
+
+function statusAction(status: Item["status"]): EventLog["action"] {
+  if (status === "confirmed") return "confirm";
+  if (status === "done") return "done";
+  if (status === "cancelled") return "cancel";
+  if (status === "reminded") return "remind";
+  return "status";
+}
+
+function dueNote(before?: string, after?: string) {
+  const previous = before ? `${formatIstShort(before)} IST` : "None";
+  return after ? `Due date changed from ${previous} to ${formatIstShort(after)} IST.` : `Cleared due date (${previous}).`;
 }
 
 export function createDemoStore(storage?: DemoStorage) {
@@ -74,6 +97,33 @@ export function createDemoStore(storage?: DemoStorage) {
     return item;
   }
 
+  function requireMoney(entryId: string) {
+    const entry = state.moneyEntries.find((money) => money.id === entryId);
+    if (!entry) throw new Error("Money entry does not exist.");
+    return entry;
+  }
+
+  function editMoneyEntry(entryId: string, changes: { amount?: string; due?: string }, actor?: string) {
+    const entry = requireMoney(entryId);
+    const item = requireItem(entry.item_id);
+    if (item.status === "cancelled") throw new Error("Cancelled entries cannot be edited.");
+    const amount = changes.amount === undefined ? entry.amount : parseManualAmount(changes.amount);
+    const due = changes.due === undefined ? item.due_at : parseManualDue(changes.due);
+    const at = getNowIst();
+    let next = state;
+    if (amount !== entry.amount) {
+      next = appendItemEvent({
+        ...next, moneyEntries: next.moneyEntries.map((money) => money.id === entry.id ? { ...money, amount } : money),
+      }, { item_id: item.id, action: "adjust", at, actor, details: `₹${entry.amount} → ₹${amount}` });
+    }
+    if (due !== item.due_at) {
+      next = appendItemEvent({
+        ...next, items: next.items.map((current) => current.id === item.id ? { ...current, due_at: due } : current),
+      }, { item_id: item.id, action: "reschedule", at, actor, details: dueNote(item.due_at, due) });
+    }
+    if (next !== state) commit(next);
+  }
+
   function replaceItem(item: Item, action: EventLog["action"], details?: string, actor?: string) {
     commit(appendItemEvent({
       ...state,
@@ -86,6 +136,7 @@ export function createDemoStore(storage?: DemoStorage) {
     if (item.status === "cancelled" || item.status === "done") {
       throw new Error("Only active items can be confirmed.");
     }
+    if (item.status === "confirmed" && !item.needs_confirmation_reason) return;
     const sensitive = item.category === "money_bills" || item.category === "school_health" || Boolean(item.safety_note);
     if (sensitive && !item.owner_id) throw new Error("Assign an owner before confirming this item.");
     if (/Amount is (?:invalid|missing)/.test(item.needs_confirmation_reason ?? "")) {
@@ -142,7 +193,7 @@ export function createDemoStore(storage?: DemoStorage) {
         if (action.patch.status && action.patch.status !== "needs_confirmation") updated.needs_confirmation_reason = undefined;
         next = { ...next, items: next.items.map((item) => item.id === id ? updated : item) };
         if (action.patch.owner_id) event(id, "reassign", `${action.patch.owner_id}: ${action.note}`);
-        if (action.patch.status) event(id, action.patch.status === "confirmed" ? "confirm" : "status", action.note);
+        if (action.patch.status) event(id, statusAction(action.patch.status), action.note);
         if (action.patch.due_at) event(id, "reschedule", action.note);
         if (action.money) {
           const entry = next.moneyEntries.find((money) => money.item_id === id);
@@ -176,7 +227,7 @@ export function createDemoStore(storage?: DemoStorage) {
       }));
       return item;
     },
-    routeItem(itemId: string, candidate: Candidate): Item {
+    routeItem(itemId: string, candidate: Candidate, actor?: string): Item {
       const previous = requireItem(itemId);
       if (previous.status === "done" || previous.status === "cancelled" ||
         state.moneyEntries.some((entry) => entry.item_id === itemId && entry.type === "settled")) {
@@ -192,7 +243,7 @@ export function createDemoStore(storage?: DemoStorage) {
         ...state,
         items: state.items.map((entry) => entry.id === itemId ? updated : entry),
         moneyEntries: moneyEntry ? [...otherEntries, moneyEntry] : otherEntries,
-      }, { item_id: itemId, action: "route", at: nowIst, details: updated.owner_id }));
+      }, { item_id: itemId, action: "route", at: nowIst, details: updated.owner_id, actor }));
       return updated;
     },
     confirmItem,
@@ -200,7 +251,10 @@ export function createDemoStore(storage?: DemoStorage) {
       const item = requireItem(itemId);
       const owner = state.profiles.find((profile) => profile.id === ownerId && profile.household_id === item.household_id);
       if (!owner) throw new Error("The new owner must belong to the item's household.");
-      replaceItem({ ...item, owner_id: owner.id }, "reassign", owner.id, actor);
+      if (owner.id === item.owner_id) return;
+      const previous = state.profiles.find((profile) => profile.id === item.owner_id);
+      replaceItem({ ...item, owner_id: owner.id }, "reassign",
+        `Owner changed from ${previous?.name.split("/")[0].trim() ?? "unassigned"} to ${owner.name.split("/")[0].trim()}.`, actor);
     },
     setItemStatus(itemId: string, status: Item["status"], actor?: string) {
       statusSchema.parse(status);
@@ -209,21 +263,50 @@ export function createDemoStore(storage?: DemoStorage) {
         return;
       }
       const item = requireItem(itemId);
+      if (item.status === status) return;
       if ((status === "reminded" || status === "done") &&
         (item.status === "needs_confirmation" || item.needs_confirmation_reason)) {
         throw new Error("Confirm this item before reminding or completing it.");
       }
-      replaceItem({ ...item, status }, "status", status, actor);
+      replaceItem({ ...item, status }, statusAction(status),
+        `Status changed from ${item.status.replaceAll("_", " ")} to ${status.replaceAll("_", " ")}.`, actor);
     },
-    undoItemChange(before: Item, after: Item, field: "status" | "owner_id", actor?: string) {
+    editDueDate(itemId: string, input: string, actor?: string) {
+      const item = requireItem(itemId);
+      if (item.status === "cancelled" || item.status === "done") throw new Error("Only active items can be rescheduled.");
+      const due_at = parseManualDue(input);
+      if (due_at !== item.due_at) {
+        replaceItem({ ...item, due_at }, "reschedule", dueNote(item.due_at, due_at), actor);
+      }
+    },
+    recordMissingAmount(itemId: string, input: string, actor?: string) {
+      const item = requireItem(itemId);
+      const reason = item.needs_confirmation_reason ?? "";
+      const type = item.money_type_hint ?? routeCandidate({
+        title: item.title, details: item.details, raw_span: item.raw_span, category: item.category, source: item.source,
+      }, state.profiles, { id: item.id, householdId: item.household_id, nowIst: item.created_at }).item.money_type_hint;
+      if (item.status !== "needs_confirmation" || !type || !/Amount is (?:invalid|missing)/.test(reason) ||
+        state.moneyEntries.some((money) => money.item_id === item.id)) throw new Error("This item has no missing amount to record.");
+      const amount = parseManualAmount(input);
+      const updated = { ...item, money_type_hint: undefined,
+        needs_confirmation_reason: reason.replace(/Amount is (?:invalid|missing)(?:\. )?/g, "").trim() || "Review the updated amount." };
+      commit(appendItemEvent({
+        ...state,
+        items: state.items.map((current) => current.id === item.id ? updated : current),
+        moneyEntries: [...state.moneyEntries, { id: `${item.id}:money`, item_id: item.id, type, amount }],
+      }, { item_id: item.id, action: "adjust", at: getNowIst(), actor, details: `Recorded ₹${amount} for ${type.replaceAll("_", " ")}.` }));
+    },
+    undoItemChange(before: Item, after: Item, field: "status" | "owner_id", actor?: string, expectedEventId?: string) {
       const current = requireItem(before.id);
-      if (current[field] !== after[field]) throw new Error("This item has changed since that action.");
+      const last = state.eventLog.findLast((event) => event.item_id === before.id);
+      if (current[field] !== after[field] || (expectedEventId && last?.id !== expectedEventId)) {
+        throw new Error("This item has changed since that action.");
+      }
       replaceItem({ ...current, [field]: before[field] }, "undo",
-        field === "status" ? after.status : "reassign", actor);
+        field === "status" ? `Restored status to ${before.status.replaceAll("_", " ")}.` : "Restored the previous owner.", actor);
     },
-    settleMoneyEntry(entryId: string, actor?: string) {
-      const entry = state.moneyEntries.find((entry) => entry.id === entryId);
-      if (!entry) throw new Error("Money entry does not exist.");
+    settleMoneyEntry(entryId: string, actor?: string, note = "") {
+      const entry = requireMoney(entryId);
       if (entry.type === "advance" || entry.type === "price_cap" || entry.type === "settled") {
         throw new Error("Only outstanding entries can be settled.");
       }
@@ -231,24 +314,20 @@ export function createDemoStore(storage?: DemoStorage) {
       if (item.status === "cancelled" || item.status === "needs_confirmation") {
         throw new Error("Confirm this item before settling its payment.");
       }
+      const validated = settlementNoteSchema.safeParse(note);
+      if (!validated.success) throw new Error("Keep the settlement note to 240 characters.");
+      const at = getNowIst();
+      const settlement_note = validated.data || "Payment settled.";
+      const settled_from = entry.type;
       commit(appendItemEvent({
         ...state,
-        moneyEntries: state.moneyEntries.map((money) => money.id === entryId ? { ...money, type: "settled" } : money),
-      }, { item_id: entry.item_id, action: "settle", at: getNowIst(), details: `₹${entry.amount} settled`, actor }));
+        moneyEntries: state.moneyEntries.map((money) => money.id === entryId
+          ? { ...money, type: "settled", settled_at: at, settlement_note, settled_from } : money),
+      }, { item_id: entry.item_id, action: "settle", at, details: `₹${entry.amount} settled. ${settlement_note}`, actor }));
     },
+    editMoneyEntry,
     adjustMoneyEntry(entryId: string, input: string, actor?: string) {
-      const amount = parseIndianAmount(input);
-      if (amount === undefined) throw new Error("Enter a valid amount between ₹0 and ₹1,00,00,000.");
-      const entry = state.moneyEntries.find((entry) => entry.id === entryId);
-      if (!entry) throw new Error("Money entry does not exist.");
-      if (amount === entry.amount) return;
-      commit(appendItemEvent({
-        ...state,
-        moneyEntries: state.moneyEntries.map((money) => money.id === entryId ? { ...money, amount } : money),
-      }, {
-        item_id: entry.item_id, action: "adjust", at: getNowIst(),
-        details: `₹${entry.amount} → ₹${amount}`, actor,
-      }));
+      editMoneyEntry(entryId, { amount: input }, actor);
     },
   };
 }

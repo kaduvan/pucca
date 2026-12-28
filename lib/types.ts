@@ -68,6 +68,7 @@ export const itemSchema = z.object({
   related_person_name: textSchema.optional(),
   confidence: confidenceSchema.optional(),
   needs_confirmation_reason: z.string().optional(),
+  money_type_hint: moneyTypeSchema.exclude(["settled"]).optional(),
   safety_note: z.string().optional(),
   created_at: timestampSchema,
 });
@@ -77,12 +78,15 @@ export const moneyEntrySchema = z.object({
   item_id: idSchema,
   type: moneyTypeSchema,
   amount: amountSchema,
+  settled_at: timestampSchema.optional(),
+  settlement_note: textSchema.optional(),
+  settled_from: moneyTypeSchema.exclude(["settled", "advance", "price_cap"]).optional(),
 });
 
 export const eventLogSchema = z.object({
   id: idSchema,
   item_id: idSchema,
-  action: z.enum(["create", "route", "confirm", "reassign", "status", "settle", "adjust", "undo", "reschedule"]),
+  action: z.enum(["create", "route", "confirm", "reassign", "status", "remind", "done", "cancel", "settle", "adjust", "undo", "reschedule"]),
   actor: textSchema.optional(),
   request_id: z.uuid().optional(),
   at: timestampSchema,

@@ -175,6 +175,7 @@ export function routeCandidate(
     visibility,
     confidence: candidate.confidence,
     needs_confirmation_reason: reasons.length ? reasons.join(". ") : undefined,
+    money_type_hint: amount === undefined ? moneyType : undefined,
     safety_note: isMedical ? MEDICINE_SAFETY_NOTE : undefined,
     created_at: context.nowIst,
   };

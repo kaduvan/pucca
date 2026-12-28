@@ -57,8 +57,8 @@ export function createPrefilledDemoState(nowIst = "2026-12-28T09:00:00+05:30"): 
     state.items.push(item);
     if (moneyEntry) state.moneyEntries.push(moneyEntry);
     state.eventLog.push(
-      { id: `${id}:create`, item_id: id, action: "create", at: nowIst },
-      { id: `${id}:route`, item_id: id, action: "route", at: nowIst },
+      { id: `${id}:create`, item_id: id, action: "create", at: nowIst, actor: "Pucca", details: "Captured sample item." },
+      { id: `${id}:route`, item_id: id, action: "route", at: nowIst, actor: "Pucca", details: item.owner_id ?? "Routed sample item." },
     );
   }
   return state;

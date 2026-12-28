@@ -1,6 +1,8 @@
 "use client";
 
 import { AlertCircle, CalendarClock, Check, CheckCheck, Clock3, History, MessageSquare, UserRound, X } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
+import { dueEditorValue } from "@/lib/manual-edits";
 import { formatIstShort, isOverdue } from "@/lib/time";
 import type { Item, MoneyEntry } from "@/lib/types";
 import { profileName, useWorkspace } from "./pucca-shell";
@@ -45,10 +47,37 @@ export function StatusChip({ item }: { item: Item }) {
 
 export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
   const { store, actor, history, notify, act, changeItem } = useWorkspace();
+  const [editing, setEditing] = useState<"due" | "amount">();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const errorId = useId();
   const active = item.status !== "done" && item.status !== "cancelled";
+  const review = item.status === "needs_confirmation";
   const entries = store.state.moneyEntries.filter((entry) => entry.item_id === item.id);
+  const missingAmount = review && !entries.length &&
+    (item.money_type_hint || item.category === "money_bills") &&
+    /Amount is (?:invalid|missing)/.test(item.needs_confirmation_reason ?? "");
+
+  function startEdit(field: "due" | "amount") {
+    setEditing(field === editing ? undefined : field);
+    setValue(field === "due" ? dueEditorValue(item.due_at) : "");
+    setError("");
+  }
+
+  function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      if (editing === "due" && value !== dueEditorValue(item.due_at)) store.editDueDate(item.id, value, actor);
+      if (editing === "amount") store.recordMissingAmount(item.id, value, actor);
+      setEditing(undefined);
+      notify(editing === "amount" ? "Amount recorded. Review and confirm the item." : "Due date saved.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The change could not be saved.");
+    }
+  }
+
   return (
-    <article className={`routing-card${highlighted ? " routing-card-highlighted" : ""}`}>
+    <article className={`routing-card${review ? " routing-card-review" : ""}${highlighted ? " routing-card-highlighted" : ""}`}>
       <div className="card-top">
         <OwnerBadge id={item.owner_id} />
         <StatusChip item={item} />
@@ -62,11 +91,13 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
           {moneyLabels[entry.type]} {formatMoney(entry.amount)}
         </span>)}
       </div>
-      {item.needs_confirmation_reason && item.status === "needs_confirmation" && <p className="item-note">{item.needs_confirmation_reason}</p>}
+      {review && <p className="review-reason"><AlertCircle size={15} aria-hidden />
+        {item.needs_confirmation_reason || "Review the details and confirm this item."}
+      </p>}
       {item.safety_note && <p className="item-note">{item.safety_note}</p>}
       <div className="card-actions">
-        {item.status === "needs_confirmation" && (
-          <button type="button" className="button compact primary" onClick={() => act(() => store.confirmItem(item.id, actor), "Item confirmed.")}>
+        {(review || item.status === "captured") && (
+          <button type="button" className="button compact primary" disabled={Boolean(missingAmount)} onClick={() => act(() => store.confirmItem(item.id, actor), "Item confirmed.")}>
             <Check size={15} aria-hidden />Confirm
           </button>
         )}
@@ -74,7 +105,7 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
           <>
             <select className="reassign" aria-label={`Reassign ${item.title}`} value=""
               onChange={(event) => { if (event.target.value) changeItem(item, "owner_id", event.target.value); }}>
-              <option value="">Reassign</option>
+              <option value="">Reassign owner</option>
               {store.state.profiles.filter((profile) => profile.id !== item.owner_id).map((profile) => (
                 <option key={profile.id} value={profile.id}>{profileName(profile)}</option>
               ))}
@@ -84,6 +115,12 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
                 <Check size={15} aria-hidden />Mark Done
               </button>
             )}
+            <button type="button" className="button compact" aria-expanded={editing === "due"} onClick={() => startEdit("due")}>
+              <CalendarClock size={15} aria-hidden />Edit due date
+            </button>
+            {missingAmount && <button type="button" className="button compact" aria-expanded={editing === "amount"} onClick={() => startEdit("amount")}>
+              {item.money_type_hint === "price_cap" ? "Enter price cap" : "Enter amount"}
+            </button>}
             <button type="button" className="button compact quiet" onClick={() => notify("Message drafts are a placeholder in this demo.")}>
               <MessageSquare size={14} aria-hidden />Draft Msg
             </button>
@@ -92,6 +129,19 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
         <button type="button" className="button compact quiet" onClick={() => history(item)}><History size={15} aria-hidden />History</button>
         {active && <button type="button" className="button compact quiet cancel-action" onClick={() => changeItem(item, "status", "cancelled")}>Cancel</button>}
       </div>
+      {active && editing && <form className="inline-edit card-edit" onSubmit={saveEdit} aria-describedby={error ? errorId : undefined}>
+        {editing === "due" ? <label>Due date and time (IST)
+          <input type="datetime-local" value={value} onChange={(event) => { setValue(event.target.value); setError(""); }} />
+        </label> : <label>{item.money_type_hint === "price_cap" ? "Price cap (₹)" : "Amount (₹)"}
+          <input inputMode="decimal" value={value} required onChange={(event) => { setValue(event.target.value); setError(""); }} />
+        </label>}
+        <div className="inline-edit-actions">
+          {editing === "due" && value && <button className="button compact quiet" type="button" onClick={() => setValue("")}>Clear date</button>}
+          <button className="button compact" type="button" onClick={() => setEditing(undefined)}>Close editor</button>
+          <button className="button compact primary" type="submit">{editing === "due" ? "Save due date" : "Save amount"}</button>
+        </div>
+        {error && <p className="input-error" role="alert" id={errorId}>{error}</p>}
+      </form>}
     </article>
   );
 }
