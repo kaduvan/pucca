@@ -75,9 +75,10 @@ test("Tanglish dump routes a mixed batch, applies it once, and keeps the cap out
     assert.ok(init.signal);
     const body = JSON.parse(String(init.body));
     assert.equal(body.model, "sarvam-105b");
-    assert.equal(body.reasoning_effort, "low");
-    assert.deepEqual(body.response_format, { type: "json_object" });
-    assert.match(body.messages[0].content, /current_ist_iso|day_of_week/);
+    assert.equal(body.reasoning_effort, null);
+    assert.equal(body.response_format.type, "json_schema");
+    assert.equal(body.response_format.json_schema.strict, true);
+    assert.match(body.messages.at(-1).content, /current_ist_iso|day_of_week/);
     return provider("Model response:\n```json\n" + JSON.stringify(actions(
       create(food, "Buy groceries for breakfast", "food_home"),
       create(advance, "Cook advance", "money_bills", { amount: 2000, money_type: "advance" }),
@@ -188,7 +189,7 @@ test("maps rate limits and timeouts, and falls back to an Evening Brief template
 
 test("the brief endpoint returns speech-friendly model text", async (t) => {
   setKey(t, "test-key");
-  t.mock.method(globalThis, "fetch", async () => provider("You finished your school task. The ₹500 bill is due tomorrow."));
+  t.mock.method(globalThis, "fetch", async () => provider({ spoken_reply: "You finished your school task. The ₹500 bill is due tomorrow." }));
   const response = await brief(request({ brief_language: "english", done: [], pending: [], unconfirmed: [], tomorrow: [] }));
   assert.deepEqual(await response.json(), {
     spoken_reply: "You finished your school task. The 500 rupees bill is due tomorrow.",

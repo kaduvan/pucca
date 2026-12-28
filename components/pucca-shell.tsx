@@ -147,7 +147,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
           <div className="header-top">
             <Link href="/" className="brand" aria-label="Pucca home">
               <span className="brand-icon"><House size={21} strokeWidth={2.5} aria-hidden /></span>
-              <span><strong>Pucca</strong><small>Sonnaachu. Seidhaachu.</small></span>
+              <span><strong>Pucca</strong><small>All in All Alagu Rajah</small></span>
             </Link>
             <nav className="top-nav" aria-label="Main navigation">
               {views.map(({ href, name, Icon }) => (

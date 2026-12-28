@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Mic, Play, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Play, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Candidate } from "@/lib/routing";
 import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { resolveRelativeDay } from "@/lib/time";
 import { profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
+import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
@@ -25,7 +26,7 @@ function sampleCandidates(language: "Tanglish" | "Hinglish", nowIst: string): Ca
   return samples.map((sample) => ({ confidence: 0.93, ...sample, source: "sample" }));
 }
 
-function EveningBrief() {
+function EveningBrief({ voice }: { voice: VoiceControls }) {
   const { visibleItems, briefLanguage, nowIst, notify } = useWorkspace();
   const tomorrow = resolveRelativeDay("tomorrow", nowIst);
   const counts = [
@@ -49,6 +50,7 @@ function EveningBrief() {
       <button type="button" className="button brief-play" onClick={() => notify(`Play Audio is a placeholder. Selected language: ${briefLanguage}.`)}>
         <Play size={15} aria-hidden />Play Audio
       </button>
+      <VoiceRecorder compact {...voice} />
     </aside>
   );
 }
@@ -59,6 +61,8 @@ export default function TodayScreen() {
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [voiceOwner, setVoiceOwner] = useState<"dump" | "brief">();
+  const voiceLock = useRef<"dump" | "brief" | undefined>(undefined);
   const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "spoken_reply" | "clarify_question"> & { elapsed?: number }>();
   const [highlighted, setHighlighted] = useState<string[]>([]);
   const inFlight = useRef<AbortController | null>(null);
@@ -77,17 +81,21 @@ export default function TodayScreen() {
     return true;
   });
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (inFlight.current) return;
-    const text = dump.trim();
+  async function submitDump(value: string, source: "text" | "voice") {
+    if (inFlight.current || voiceLock.current) return false;
+    const text = value.trim();
     if (!text) {
       setInputError("Add a task or paste a household dump first.");
-      return;
+      return false;
+    }
+    if (text.length > 1500) {
+      setInputError("Shorten the dump to 1,500 characters before routing.");
+      return false;
     }
     const profile = profileIdSchema.safeParse(activeProfile?.id);
     const body: Omit<ExtractInput, "request_id"> = {
       text,
+      source,
       active_profile_id: profile.success ? profile.data : null,
       brief_language: languageIds[briefLanguage],
       active_items: visibleItems.filter((item) => item.status !== "cancelled")
@@ -115,26 +123,49 @@ export default function TodayScreen() {
         throw new Error(failure?.error.message ?? "Pucca could not route this dump. Try again.");
       }
       const result = await response.json() as ExtractResult;
-      if (controller.signal.aborted || inFlight.current !== controller) return;
+      if (controller.signal.aborted || inFlight.current !== controller) return false;
       if (result.request_id !== requestId) throw new Error("Received a reply for another dump. Try again.");
       if (result.intent === "actions") {
         setHighlighted(store.applyExtraction(result, actor, activeProfile?.id));
         setFilter("All");
-        setDump("");
+        if (source === "text") setDump("");
       }
       setReply({
         intent: result.intent, spoken_reply: result.spoken_reply, clarify_question: result.clarify_question,
         elapsed: new URLSearchParams(window.location.search).get("debug") === "1" ? result.metadata.extract_ms : undefined,
       });
       previousRequest.current = null;
+      return result.intent === "actions";
     } catch (error) {
       if (!controller.signal.aborted) setInputError(error instanceof Error ? error.message : "Could not submit the dump.");
+      return false;
     } finally {
       if (inFlight.current === controller) {
         inFlight.current = null;
         if (!controller.signal.aborted) setBusy(false);
       }
     }
+  }
+
+  function claimVoice(id: "dump" | "brief") {
+    if (voiceLock.current || inFlight.current) return false;
+    voiceLock.current = id;
+    setVoiceOwner(id);
+    return true;
+  }
+
+  function releaseVoice() {
+    voiceLock.current = undefined;
+    setVoiceOwner(undefined);
+  }
+
+  function routeVoice(text: string) {
+    return submitDump(text, "voice");
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitDump(dump, "text");
   }
 
   function playSample(language: "Tanglish" | "Hinglish") {
@@ -157,13 +188,14 @@ export default function TodayScreen() {
         </div>
         <form onSubmit={submit}>
           <div className="composer-input">
-            <button className="mic-button" type="button" aria-label="Microphone" onClick={() => notify("Microphone recording is a placeholder in this demo.")}><Mic size={25} aria-hidden /></button>
+            <VoiceRecorder claim={() => claimVoice("dump")} release={releaseVoice}
+              disabled={busy || voiceOwner === "brief"} onRun={routeVoice} />
             <div className="input-wrap">
               <label htmlFor="household-dump" className="sr-only">Household dump</label>
               <textarea id="household-dump" rows={2} value={dump} maxLength={1500} disabled={busy} aria-describedby={inputError ? "dump-error" : undefined}
                 aria-invalid={Boolean(inputError)} placeholder="Groceries tomorrow. Pay the electricity bill ₹500…" onChange={(event) => { setDump(event.target.value); setInputError(""); }} />
             </div>
-            <button className="button primary submit-button" type="submit" disabled={busy}>
+            <button className="button primary submit-button" type="submit" disabled={busy || Boolean(voiceOwner)}>
               {busy ? "Routing…" : "Submit"} <ChevronRight size={17} aria-hidden />
             </button>
           </div>
@@ -213,7 +245,10 @@ export default function TodayScreen() {
             </div>
           ) : <p className="empty-inline"><Sparkles size={16} aria-hidden />No items match this filter.</p>}
         </section>
-        <EveningBrief />
+        <EveningBrief voice={{
+          claim: () => claimVoice("brief"), release: releaseVoice,
+          disabled: busy || voiceOwner === "dump", onRun: routeVoice,
+        }} />
       </div>
     </>
   );

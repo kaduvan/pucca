@@ -4,17 +4,18 @@ Paste verified details from official Sarvam documentation into each section befo
 
 ## `saaras:v4`
 
-- Official documentation and API URL — TODO
-- HTTP method and authentication headers — TODO
-- Request payload and required fields — TODO
-- Audio and image limits (formats, size, duration, dimensions, or verified N/A) — TODO
-- Success and error response shapes — TODO
+- Verified 28 Dec 2026 against the [REST reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), [REST guide](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api), and [format list](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview#supported-audio-formats).
+- Endpoint — `POST https://api.sarvam.ai/speech-to-text`, authenticated with `api-subscription-key`.
+- Multipart fields — required `file` audio part, plus Pucca's `model=saaras:v4`, `mode=codemix`, and `language_code=unknown` for automatic detection. Pucca maps an optional `language_hint` to a supported `language_code`. Codemix writes Indic words in native script and English words in Latin script.
+- Limits — Sarvam documents up to 30 seconds per synchronous request. Pucca limits files to 4 MB and stops the browser recorder at 29 seconds to leave a timing margin. Pucca accepts WebM, MP4/M4A, WAV, OGG, and MPEG/MP3 MIME types and their common aliases. Images are N/A.
+- Success — `transcript`, nullable `language_code`, and `request_id`. Sarvam can return `language_probability` for automatic detection. Pucca exposes the transcript, nullable detected language, and elapsed milliseconds.
+- Errors — Sarvam documents `error.message`, `error.code`, and `error.request_id`, with some invalid model requests using a `detail` field. Pucca maps failures to local codes and omits provider response bodies.
 
 ## `sarvam-105b`
 
 - Verified 28 Dec 2026 against the [Chat Completion V2 reference](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2), [Sarvam-105B model guide](https://docs.sarvam.ai/api/token-factory/models/sarvam-105b), and [authentication reference](https://docs.sarvam.ai/api-reference/authentication).
 - Endpoint — `POST https://api.sarvam.ai/v2/chat/completions`. Send `api-subscription-key` and `Content-Type: application/json`.
-- Required request fields — `model: "sarvam-105b"` and `messages`, a nonempty array of chat messages with `role` and `content`. Pucca sends text-only system and user messages with `stream: false`, `temperature: 0.1`, an explicit `max_tokens` budget, and `reasoning_effort: "low"` for latency. Extraction requests include `response_format: { "type": "json_object" }`. [JSON mode guide](https://docs.sarvam.ai/api/token-factory/chat-completions#json-mode-with-json_object)
+- Required request fields — `model: "sarvam-105b"` and `messages`, a nonempty array of chat messages with `role` and `content`. Pucca sends text-only system and user messages with `stream: false`, `temperature: 0.1`, an explicit `max_tokens` budget, and `reasoning_effort: null` to disable thinking for latency. Extraction starts with strict `json_schema` structured outputs. Its repair attempt and the brief use `json_object` mode. [Structured outputs guide](https://docs.sarvam.ai/api/token-factory/chat-completions#structured-outputs-json)
 - Limits — 128K-token context for this model. Output token budgets include reasoning tokens. Audio and image limits are N/A for Pucca's text-only requests.
 - Success — a `chat.completion` object with `id`, `created`, `model`, `choices`, and optional `usage`. Read the reply from `choices[0].message.content`. A choice also includes `index` and `finish_reason`. Reasoning, when returned, is separate from the visible reply.
 - Errors — the reference documents HTTP 400, 401, 402, 403, 404, 413, 429, 502, and 503. The authentication guide documents an error body with `error.code`, `error.message`, and `error.request_id` for invalid keys. Pucca maps upstream failures by HTTP status without forwarding provider error bodies.

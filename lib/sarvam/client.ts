@@ -26,7 +26,7 @@ export type ChatMessage = { role: "system" | "user"; content: string };
 export async function completeChat(
   key: string,
   messages: ChatMessage[],
-  options: { signal: AbortSignal; maxTokens: number; json?: boolean },
+  options: { signal: AbortSignal; maxTokens: number; schema?: { name: string; schema: object } },
 ): Promise<string> {
   let response: Response;
   let body: string;
@@ -40,11 +40,13 @@ export async function completeChat(
       body: JSON.stringify({
         model: "sarvam-105b",
         messages,
-        reasoning_effort: "low",
+        reasoning_effort: null,
         temperature: 0.1,
         max_tokens: options.maxTokens,
         stream: false,
-        ...(options.json ? { response_format: { type: "json_object" } } : {}),
+        response_format: options.schema
+          ? { type: "json_schema", json_schema: { ...options.schema, strict: true } }
+          : { type: "json_object" },
       }),
     });
     if (response.status === 429) throw new SarvamError("RATE_LIMIT", 429, "Sarvam is busy. Try again in a moment.");

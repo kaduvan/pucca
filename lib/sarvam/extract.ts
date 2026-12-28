@@ -1,3 +1,4 @@
+import { z, ZodError } from "zod";
 import { createEmptyDemoState } from "../seed";
 import { routeCandidate, routeItemUpdate } from "../routing";
 import { getNowIst } from "../time";
@@ -6,6 +7,8 @@ import { extractionSchema, type ExtractInput, type ExtractResult } from "./contr
 import { extractionMessages, medicalReminderOnly, repairInstruction } from "./prompts";
 
 const { household, profiles } = createEmptyDemoState();
+const outputSchema = z.toJSONSchema(extractionSchema);
+delete outputSchema.$schema;
 const badModel = () => new SarvamError("BAD_MODEL_JSON", 502, "Sarvam could not produce valid household actions. Try rephrasing.");
 
 function normalize(text: string) {
@@ -66,7 +69,7 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
       title: action.clean_text,
       raw_span: action.raw_span,
       category: action.category,
-      source: "text",
+      source: input.source ?? "text",
       confidence: action.confidence,
       amount: action.amount ?? undefined,
       money_type: action.money_type ?? undefined,
@@ -92,17 +95,22 @@ export async function extractHouseholdActions(input: ExtractInput): Promise<Extr
   const nowIst = getNowIst();
   const messages = extractionMessages(input, profiles, nowIst);
   const signal = AbortSignal.timeout(15_000);
+  let repair = repairInstruction;
 
   for (const attempt of [0, 1]) {
     try {
-      const content = await completeChat(key, attempt ? [messages[0], repairInstruction, ...messages.slice(1)] : messages,
-        { signal, maxTokens: 3000, json: true });
+      const content = await completeChat(key, attempt ? [messages[0], repair, ...messages.slice(1)] : messages,
+        { signal, maxTokens: 1500, schema: attempt ? undefined : { name: "household_actions", schema: outputSchema } });
       const result = validateExtraction(content, input, nowIst);
       // The model describes proposed actions. Pucca is the source of truth for successful writes.
       return { ...result, request_id: input.request_id, metadata: { extract_ms: Math.round(performance.now() - start) } };
     } catch (error) {
       if (error instanceof SarvamError && error.code !== "BAD_MODEL_JSON") throw error;
       if (attempt === 1) throw badModel();
+      if (error instanceof ZodError) {
+        const hints = error.issues.slice(0, 6).map((issue) => issue.path.join(".")).join(", ");
+        repair = { ...repairInstruction, content: `${repairInstruction.content} Check these invalid or missing output fields: ${hints}.` };
+      }
     }
   }
   throw badModel();

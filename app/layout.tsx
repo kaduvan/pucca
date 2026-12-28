@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Pucca",
-  description: "Sonnaachu. Seidhaachu.",
+  description: "All in All Alagu Rajah",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
