@@ -24,7 +24,7 @@ const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: 
 
 function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cached?: SpeechClip; closeStep: () => void }) {
   const { visibleItems, briefLanguage, nowIst, store, activeProfile, actor, act, changeItem } = useWorkspace();
-  const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string }>();
+  const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string; fallback: boolean }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [nudge, setNudge] = useState<{ itemId: string; clip: SpeechClip }>();
@@ -64,7 +64,8 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
     carried: compact([...pending, ...unconfirmed].filter((item) => (item.carry_count ?? 0) > 0)),
   };
   const fingerprint = JSON.stringify([activeProfile?.id, body, target]);
-  const currentBrief = cached ?? (brief?.fingerprint === fingerprint ? brief.clip : undefined);
+  const currentGeneratedBrief = brief?.fingerprint === fingerprint ? brief : undefined;
+  const currentBrief = cached ?? currentGeneratedBrief?.clip;
 
   function simulateNudge() {
     if (!nudgeTarget || voice.disabled) return;
@@ -104,7 +105,11 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
       const result = await response.json();
       if (!response.ok || typeof result.spoken_reply !== "string" || !result.spoken_reply.trim()) throw new Error("Brief unavailable.");
       if (request.current?.id === id) {
-        setBrief({ clip: { id, text: result.spoken_reply, language: body.brief_language }, fingerprint });
+        setBrief({
+          clip: { id, text: result.spoken_reply, language: body.brief_language },
+          fingerprint,
+          fallback: result.source === "fallback",
+        });
       }
     } catch {
       if (request.current?.id === id) {
@@ -135,6 +140,7 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
       {error && <p className="brief-reply" role="alert">{error}</p>}
       {currentBrief && <div className="brief-reply">
         {cached && <strong>Cached sample brief</strong>}
+        {!cached && currentGeneratedBrief?.fallback && <strong>Local brief fallback</strong>}
         <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} onPlayback={closeStep} />
       </div>}
       <CopyFamilySummary />

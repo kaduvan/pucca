@@ -1,12 +1,16 @@
+import { readJson } from "@/lib/sarvam/request-body";
 import { completeChat, errorResponse, requireSarvamKey, SarvamError } from "@/lib/sarvam/client";
 import { briefInputSchema } from "@/lib/sarvam/contracts";
 import { briefMessages, fallbackBrief } from "@/lib/sarvam/prompts";
 import { z } from "zod";
 
 export const runtime = "nodejs";
+export const maxDuration = 25;
 
 export async function POST(request: Request) {
-  const input = briefInputSchema.safeParse(await request.json().catch(() => undefined));
+  const body = await readJson(request, 4_000_000);
+  if (body.error) return body.error;
+  const input = briefInputSchema.safeParse(body.data);
   if (!input.success) return errorResponse(new SarvamError("INVALID_INPUT", 400, "Provide all four brief groups and a valid language."));
 
   try {

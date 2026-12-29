@@ -1,10 +1,11 @@
+import { readJson } from "@/lib/sarvam/request-body";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { briefLanguageSchema } from "@/lib/sarvam/contracts";
 import { maxSpeechInput, normalizeSpeechText, speechLanguageCode } from "@/lib/sarvam/speech-text";
 
 export const runtime = "nodejs";
-export const maxDuration = 20;
+export const maxDuration = 25;
 
 const speaker = "shubh_enhi_ads";
 const maxBytes = 12 * 1024 * 1024;
@@ -43,6 +44,7 @@ async function synthesize(key: string, text: string, languageCode: string) {
     const response = await fetch("https://api.sarvam.ai/text-to-speech", {
       method: "POST",
       headers: { "api-subscription-key": key, "Content-Type": "application/json" },
+      redirect: "error",
       cache: "no-store", signal,
       body: JSON.stringify({
         text, model: "bulbul:v4-flash", speaker, language_code: languageCode, output_audio_codec: "mp3",
@@ -67,7 +69,9 @@ function failure(code: string, message: string, status: number) {
 
 export async function POST(request: Request) {
   const start = performance.now();
-  const input = requestSchema.safeParse(await request.json().catch(() => undefined));
+  const body = await readJson(request, 32_768);
+  if (body.error) return body.error;
+  const input = requestSchema.safeParse(body.data);
   if (!input.success) return failure("INVALID_INPUT", "Enter text and choose a supported language.", 400);
   const { language, text } = input.data;
   const normalizedText = normalizeSpeechText(text, language);

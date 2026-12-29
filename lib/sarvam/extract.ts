@@ -59,6 +59,12 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
       const deadline = sampleDeadline(span, nowIst);
       if (deadline) action.due_iso = deadline;
       if (action.money_type === "advance") action.due_iso = null;
+      const schoolFee = /\bschool fees?\b[^\d.]*([\d,]+)\s*rupees\b/i.exec(span);
+      if (schoolFee) {
+        action.money_type = "due";
+        action.amount = Number(schoolFee[1].replaceAll(",", ""));
+        action.category = "money_bills";
+      }
       const cap = /([\d,]+)\s*(?:-?ku mela kudukaadha|se zyada mat dena|(?:க்கு|க்குக்)?\s*மேல(?:ே)?\s*குடுக்காத|से\s*(?:ज़्यादा|ज्यादा)\s*मत\s*देना)/i.exec(span);
       if (cap) {
         action.money_type = "price_cap";

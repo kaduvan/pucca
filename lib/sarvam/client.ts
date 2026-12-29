@@ -36,6 +36,7 @@ export async function completeChat(
       method: "POST",
       headers: { "api-subscription-key": key, "Content-Type": "application/json" },
       cache: "no-store",
+      redirect: "error",
       signal: options.signal,
       body: JSON.stringify({
         model: "sarvam-105b",

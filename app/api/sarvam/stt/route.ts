@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readMultipart } from "@/lib/sarvam/request-body";
 import { audioExtension, maxAudioBytes, type SttResult } from "@/lib/sarvam/stt-contract";
 
 export const maxDuration = 30;
@@ -18,11 +19,11 @@ function failure(code: "EMPTY_AUDIO" | "UNSUPPORTED_FORMAT" | "TOO_LARGE" | "TIM
 }
 
 export async function POST(request: Request) {
-  if (Number(request.headers.get("content-length")) > maxAudioBytes + 32_768) {
-    return failure("TOO_LARGE", "Record a shorter clip. Audio uploads are limited to 4 MB.", 413);
-  }
-  const form = await request.formData().catch(() => null);
-  if (!form) return failure("UNSUPPORTED_FORMAT", "Send the audio as a multipart form.", 400);
+  const body = await readMultipart(request, maxAudioBytes, {
+    code: "UNSUPPORTED_FORMAT", message: "Send the audio as a multipart form.",
+  });
+  if (body.error) return body.error;
+  const form = body.data;
   const audio = form.get("audio");
   if (!(audio instanceof File) || audio.size === 0) {
     return failure("EMPTY_AUDIO", "No audio was recorded. Try again or type below.", 400);
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
   try {
     const response = await fetch("https://api.sarvam.ai/speech-to-text", {
       method: "POST", headers: { "api-subscription-key": key }, body: upstream,
-      signal: AbortSignal.any([controller.signal, request.signal]), cache: "no-store",
+      signal: AbortSignal.any([controller.signal, request.signal]), cache: "no-store", redirect: "error",
     });
     const body: unknown = await response.json().catch(() => null);
     if (controller.signal.aborted) return failure("TIMEOUT", "Transcription took too long. Try again or type below.", 504);

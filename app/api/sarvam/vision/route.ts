@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { readMultipart } from "@/lib/sarvam/request-body";
 import { noticeUploadLimit, pdfNoticeMessage, type VisionResult } from "@/lib/notice-contract";
 
 export const maxDuration = 45;
@@ -45,16 +46,17 @@ async function isImage(file: File) {
 }
 
 export async function POST(request: Request) {
-  if (Number(request.headers.get("content-length")) > noticeUploadLimit + 32_768) {
-    return failure("TOO_LARGE", 413, "Prepared notices are limited to 4 MB.");
-  }
-  const form = await request.formData().catch(() => null);
-  const image = form?.get("image");
+  const body = await readMultipart(request, noticeUploadLimit, {
+    code: "EMPTY_IMAGE", message: "Choose a notice image.",
+  });
+  if (body.error) return body.error;
+  const form = body.data;
+  const image = form.get("image");
   if (!(image instanceof File) || !image.size) return failure("EMPTY_IMAGE", 400, "Choose a notice image.");
   if (image.size > noticeUploadLimit) return failure("TOO_LARGE", 413, "Prepared notices are limited to 4 MB.");
   if (image.type === "application/pdf") return failure("UNSUPPORTED_FORMAT", 415, pdfNoticeMessage);
   if (!await isImage(image)) return failure("UNSUPPORTED_FORMAT", 415, "Upload a valid JPEG or PNG notice.");
-  const language = z.enum(["indic", "en-IN"]).safeParse(form?.get("language") ?? "indic");
+  const language = z.enum(["indic", "en-IN"]).safeParse(form.get("language") ?? "indic");
   if (!language.success) return failure("INVALID_INPUT", 400, "Choose a supported notice language.");
 
   const key = process.env.SARVAM_API_KEY?.trim();

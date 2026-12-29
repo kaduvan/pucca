@@ -1,9 +1,10 @@
+import { readJson } from "@/lib/sarvam/request-body";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { mayuraLanguages, mayuraLimit } from "@/lib/translation";
 
 export const runtime = "nodejs";
-export const maxDuration = 16;
+export const maxDuration = 20;
 
 const requestSchema = z.strictObject({
   text: z.string().trim().min(1).max(mayuraLimit),
@@ -58,7 +59,9 @@ async function translate(key: string, input: string, source_language_code: strin
 }
 
 export async function POST(request: Request) {
-  const parsed = requestSchema.safeParse(await request.json().catch(() => undefined));
+  const body = await readJson(request, 8_192);
+  if (body.error) return body.error;
+  const parsed = requestSchema.safeParse(body.data);
   if (!parsed.success) return failure("INVALID_INPUT", 400, "Provide 1–1,000 characters and both language codes.");
   const { text, source_lang, target_lang } = parsed.data;
   if (!sourceSchema.safeParse(source_lang).success || !targetSchema.safeParse(target_lang).success) {

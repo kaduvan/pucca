@@ -1,27 +1,55 @@
-# Pucca
+# Pucca — *Sonnaachu. Seidhaachu.*
 
-**All in All Alagu Rajah**
+From 'I told you' to confirmed.
 
-Household tasks get procrastinated because of ambiguous ownership. Pucca aims to turn a spoken request into a reminder with a clear owner and a confirmed handoff.
+Household tasks get procrastinated because of ambiguous ownership. Everyone hears the request, and nobody knows who’s taking it.
+
+Pucca assigns the work, asks the owner to confirm, and brings open or repeatedly deferred tasks into the Evening Brief.
 
 Sarvam Hackathon · Primary track **Stop Procrastinating** · Fallback track **Open Initiative**
 
-- [Live Demo](#) — link pending
-- [Video](#) — link pending
+- **Live demo** — `[LIVE_URL]` (pending)
+- **Demo video** — `[DEMO_VIDEO_URL]` (pending)
 
-## Local setup
+## 60-Second Judge Walkthrough
 
-1. Install Node.js 22 or newer and npm.
-2. Run `npm ci`.
-3. Copy `.env.example` to `.env.local` and set `SARVAM_API_KEY` to enable typed and voice routing and generated briefs. Keep the key in your local environment.
-4. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
-5. Run `npm test` for tests, `npm run lint` for linting, and `npm run build` for a production build.
+1. On **Today**, click **Play Tanglish Dump** or **Play Hinglish Dump**. Watch the owner and status appear on each routed card. Sample recordings and a microphone are optional.
+2. On the plumber card, open **Reassign owner** and pick **Arun**. Watch the owner change and the load balance update. Open **History** to see who changed it.
+3. Click **Scan Notice → Try Sample School Notice**. Review or edit the extracted text, click **Review routed items**, select one item, and click **Confirm and add 1 item**.
+4. Under **Evening Brief**, click **Simulate 5:30 PM Nudge → Mark Done**, then **Play Evening Brief**. If your browser asks, click **Tap to Play Reply**. Select **தமிழ்** for a Tamil brief or use **Copy Daily Family Summary** to copy a version that omits private money notes.
+5. Open **Money**. Compare the ₹2,000 maid advance, ₹500 school fee due, and ₹2,500 plumber price cap from the sample. The cap is a spending limit and is excluded from Spent and Due.
 
-The `GET /api/health` route returns the app status and an ISO 8601 timestamp in Asia/Kolkata.
+## Five Sarvam products
 
-## Disclosures
+| Product | Role in Pucca | Why it matters |
+| --- | --- | --- |
+| `saaras:v4` | Transcribes code-mixed microphone input and optionally recorded demo clips. | Family members can speak Tanglish or Hinglish naturally and correct the transcript before routing. |
+| `sarvam-105b` | Splits dumps and OCR text into proposed actions, and writes the Evening Brief. | One unstructured request can become several reviewable tasks. Household rules and validation determine the final routing. |
+| `bulbul:v4-flash` | Speaks routing replies, simulated reminders, and the Evening Brief. | Audio gives the household an audible close. Cards appear while speech is prepared. |
+| `sarvam-vision-v1` | Reads school and society notice photos. | Editable OCR and item review let someone catch an incorrect date or amount before adding tasks. |
+| `mayura:v1` | Translates briefs, inbox summaries, and editable stakeholder drafts. | Family members can review tasks in a language they prefer. |
 
-- AI coding tools — Codex assisted with the scaffold, data model, routing, local persistence, UI, Sarvam integration, and tests. Update this disclosure with any additional tools and their roles before submission.
-- Simulated or draft-only integrations — stakeholder messages are editable drafts for copying. Pucca does not send messages or place calls. Mayura translates drafts, active card summaries, and briefs. Sample dumps use live extraction and speech by default, with labeled cached results when extraction is unavailable. Recordings are optional. See [sample filenames](public/samples/README.md). Scan Notice uses `sarvam-vision-v1` with editable OCR and item review. For a PDF, use a screenshot of page 1. See the [Sarvam API contracts](docs/sarvam-api-contracts.md).
+Separate transliteration and language-detection calls were left out of the routing path to avoid additional round trips. Saaras handles code-mixed transcription, and translation runs when the chosen view needs it.
 
-**Reminders only — no medical advice.**
+## Architecture
+
+1. Typed text and sample transcripts go directly to extraction. Mic recordings go through Saaras. Notice photos are compressed in the browser and sent to Vision for editable OCR.
+2. The server validates the input and the model’s proposed actions. Deterministic household rules resolve ownership and flag ambiguous actions for confirmation.
+3. Today, My Inbox, and Money share browser-local state. Changes are recorded in an audit trail. Notice candidates enter the board after review.
+4. Bulbul audio is requested after cards appear. Mayura translates on demand. The app labels cached sample results and fallback briefs.
+
+## Honesty and safety disclosures
+
+- OpenAI Codex assisted with scaffolding, implementation, tests, and documentation.
+- Nudges are simulated. External messages are editable drafts for copying. Pucca does not send WhatsApp messages, push notifications, or SMS, place calls, or make payments.
+- Reminders only — no medical advice. Speech uses preset synthetic voices. Pucca does not clone voices.
+- Samples call live Sarvam services by default and show a cached fallback badge if an eligible failure triggers canned results. The judge timing view is available at `/?debug=1`.
+
+## Local setup and deployment
+
+1. Use Node.js 22 or newer and run `npm ci`.
+2. Copy `.env.example` to `.env.local`, then set `SARVAM_API_KEY` there. On Vercel, add the key as a server environment variable for the applicable environments.
+3. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
+4. Run `npm test`, `npx tsc --noEmit`, `npm run lint`, and `npm run build` before publishing. Check `GET /api/health` after deployment for a status response with an IST timestamp.
+
+See the [sample recording filenames](public/samples/README.md) and [Sarvam API contracts](docs/sarvam-api-contracts.md).

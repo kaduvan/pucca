@@ -59,6 +59,23 @@ test("validates input and returns a clean 500 when the server has no key", async
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("the live Hinglish sample preserves the stated school fee when the model omits the amount", async (t) => {
+  setKey(t, "test-key");
+  const fee = "School fees Friday ko 500 rupees dena hai";
+  const spans = ["Cook kal nahi aayegi", "Maid ko 2,000 advance de diya", fee,
+    "Dadi ki dawai aaj khatam ho jayegi", "Plumber shaam 6 baje aayega, 2,500 se zyada mat dena"];
+  t.mock.method(globalThis, "fetch", async () => provider(actions(
+    ...spans.map((span) => create(span, span, "school_health")),
+  )));
+  const store = createDemoStore();
+  const payload = { ...input(spans.join(". "), store), source: "sample", active_items: [] };
+  const response = await extract(request(payload));
+  assert.equal(response.status, 200);
+  const result: ExtractResult = await response.json();
+  store.applyExtraction(result, "Appa", "appa");
+  assert.ok(store.getSnapshot().moneyEntries.some((entry) => entry.type === "due" && entry.amount === 500));
+});
+
 test("Tanglish dump routes a mixed batch, applies it once, and keeps the cap out of totals", async (t) => {
   setKey(t, "test-key");
   const store = createDemoStore();
@@ -174,7 +191,8 @@ test("maps rate limits and timeouts, and falls back to an Evening Brief template
   const limited = await extract(request(input("Pay the bill")));
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error.code, "RATE_LIMIT");
-  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => ms === 15_000 ? AbortSignal.abort() : timeout(ms));
   const timedOut = await extract(request(input("Pay the electricity bill")));
   assert.equal(timedOut.status, 504);
   assert.equal((await timedOut.json()).error.code, "TIMEOUT");
