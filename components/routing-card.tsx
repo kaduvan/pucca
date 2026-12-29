@@ -115,7 +115,7 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
       {item.safety_note && <p className="item-note">{item.safety_note}</p>}
       <div className="card-actions">
         {(review || item.status === "captured") && (
-          <button type="button" className="button compact primary" disabled={Boolean(missingAmount)} onClick={() => act(() => store.confirmItem(item.id, actor), "Item confirmed.")}>
+          <button type="button" className="button compact primary task-action" disabled={Boolean(missingAmount)} onClick={() => act(() => store.confirmItem(item.id, actor), "Item confirmed.")}>
             <Check size={15} aria-hidden />Confirm
           </button>
         )}
@@ -129,7 +129,7 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
               ))}
             </select>
             {item.status !== "needs_confirmation" && (
-              <button type="button" className="button compact" onClick={() => changeItem(item, "status", "done")}>
+              <button type="button" className="button compact task-action" onClick={() => changeItem(item, "status", "done")}>
                 <Check size={15} aria-hidden />Mark Done
               </button>
             )}

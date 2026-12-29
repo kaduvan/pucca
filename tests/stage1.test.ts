@@ -165,6 +165,18 @@ test("create, route, confirm, reassign, status, and settle persist an audit trai
   assert.deepEqual(computeMoneySummary(saved.items, saved.moneyEntries), { totalPaid: 500, totalDue: 0 });
 });
 
+test("the demo remains usable when storage reads and writes throw", () => {
+  const store = createDemoStore({
+    getItem() { throw new DOMException("Storage access denied", "SecurityError"); },
+    setItem() { throw new DOMException("Storage is full", "QuotaExceededError"); },
+  });
+  const item = store.createItem({ title: "Get groceries", source: "text" }, "Amma");
+  store.setItemStatus(item.id, "done", "Amma");
+  assert.equal(store.getSnapshot().items[0].status, "done");
+  store.resetDemo();
+  assert.deepEqual(store.getSnapshot().items, []);
+});
+
 test("demo undo restores the previous status and records the selected actor", () => {
   const store = createDemoStore();
   const before = store.createItem({ title: "Get groceries", source: "text" }, "Amma");

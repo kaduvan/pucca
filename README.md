@@ -47,8 +47,10 @@ Separate transliteration and language-detection calls were left out of the routi
 
 ## Local setup and deployment
 
+Mobile-first installable web app (works on phone browsers and Add to Home Screen; no native store app or offline sync in MVP).
+
 1. Use Node.js 22 or newer and run `npm ci`.
-2. Copy `.env.example` to `.env.local`, then set `SARVAM_API_KEY` there. On Vercel, add the key as a server environment variable for the applicable environments.
+2. Copy `.env.example` to `.env.local`, then set `SARVAM_API_KEY` there. On Vercel, add the key as a server environment variable for the applicable environments. Set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin if using a custom domain so share cards resolve correctly.
 3. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
 4. Run `npm test`, `npx tsc --noEmit`, `npm run lint`, and `npm run build` before publishing. Check `GET /api/health` after deployment for a status response with an IST timestamp.
 

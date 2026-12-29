@@ -150,7 +150,7 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
       {nudge && nudgedItem && <div className="brief-reply nudge-banner">
         <span className="tag">Simulated nudge — no real push/SMS sent</span>
         <p role="status">{nudge.clip.text}</p>
-        {nudgedItem.status === "reminded" && <button type="button" className="button compact primary"
+        {nudgedItem.status === "reminded" && <button type="button" className="button compact primary task-action"
           onClick={() => {
             changeItem(nudgedItem, "status", "done");
             if (store.getSnapshot().items.find((item) => item.id === nudgedItem.id)?.status === "done") closeStep();
@@ -341,7 +341,7 @@ export default function TodayScreen() {
           </div>
           {inputError && <p className="input-error" id="dump-error" role="alert">{inputError}</p>}
         </form>
-        {reply && <div className={`extract-reply extract-${reply.intent}`} role="status">
+        {reply && <div className={`extract-reply extract-${reply.intent}`} role="status" aria-live="polite">
           <strong>{reply.intent === "clarify" ? "Pucca needs a detail" : reply.intent === "out_of_scope" ? "Outside Pucca’s scope" : "Pucca’s reply"}</strong>
           <p>{reply.clip.text}</p>
           {reply.clarify_question && reply.clarify_question !== reply.clip.text && <p>{reply.clarify_question}</p>}

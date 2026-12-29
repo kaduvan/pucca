@@ -20,7 +20,7 @@ export default function VoiceRecorder({ compact = false, claim, release, disable
 
   return (
     <div className={compact ? "voice-recorder voice-compact" : "voice-recorder voice-primary"}>
-      <button type="button" className={`${compact ? "button brief-play" : "mic-button"}${recording ? " is-recording" : ""}`}
+      <button type="button" className={`${compact ? "button brief-play task-action" : "mic-button"}${recording ? " is-recording" : ""}`}
         disabled={!recording && (!idle || disabled)} aria-label={label} title={label}
         onClick={recording ? () => { audioPlayer.prime(); stop(); } : () => void start(claim, release)}>
         {recording ? <Square size={compact ? 15 : 21} aria-hidden /> : <Mic size={compact ? 15 : 24} aria-hidden />}
