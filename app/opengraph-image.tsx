@@ -9,29 +9,29 @@ export default function OpenGraphImage() {
   return new ImageResponse(
     <div style={{
       display: "flex", flexDirection: "column", width: "100%", height: "100%",
-      background: "#f8f6ef", color: "#173e31", padding: "66px 76px", justifyContent: "space-between",
+      background: "#f7f4ee", color: "#282520", padding: "66px 76px", justifyContent: "space-between",
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 26 }}>
         <div style={{
-          display: "flex", width: 96, height: 96, borderRadius: 25, background: "#215442",
+          display: "flex", width: 96, height: 96, borderRadius: 20, background: "#772f3b",
           alignItems: "center", justifyContent: "center",
         }}>
           <svg width={65} height={65} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <path d="M11 30 32 12l21 18v20a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" stroke="#fffdfa" strokeWidth="4" strokeLinejoin="round" />
-            <path d="m22 35 7 7 14-14" stroke="#cde5bd" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M11 30 32 12l21 18v20a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" stroke="#fffdf9" strokeWidth="4" strokeLinejoin="round" />
+            <path d="m22 35 7 7 14-14" stroke="#f2d5d6" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
         <div style={{ display: "flex", fontWeight: 800, fontSize: 82, letterSpacing: -5 }}>{appName}</div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ fontSize: 73, fontWeight: 800, letterSpacing: -3 }}>{tagline}</div>
-        <div style={{ fontSize: 38, color: "#59635a" }}>{confirmationLine}</div>
+        <div style={{ fontSize: 38, color: "#635c52" }}>{confirmationLine}</div>
       </div>
       <div style={{ display: "flex", gap: 15 }}>
         {["Capture", "Assign", "Confirm", "Close"].map((step) => (
           <div key={step} style={{
-            display: "flex", borderRadius: 18, padding: "16px 28px", background: "#e7efe4",
-            border: "1px solid #cbdacd", fontSize: 26, fontWeight: 700,
+            display: "flex", borderRadius: 9, padding: "16px 28px", background: "#f2e7e7",
+            border: "1px solid #dac5c7", fontSize: 26, fontWeight: 700,
           }}>{step}</div>
         ))}
       </div>

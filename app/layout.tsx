@@ -1,7 +1,23 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import PuccaShell from "@/components/pucca-shell";
 import { appName, brandTitle, shareImageAlt, shortSubtitle } from "@/lib/branding";
 import "./globals.css";
+
+const geist = localFont({
+  src: "./fonts/geist-latin-wght-normal.woff2",
+  weight: "100 900",
+  variable: "--font-interface",
+  display: "swap",
+});
+
+const sourceSerif = localFont({
+  src: "./fonts/source-serif-4-latin-wght-normal.woff2",
+  weight: "200 900",
+  variable: "--font-headline",
+  display: "swap",
+  preload: false,
+});
 
 const title = brandTitle;
 const description = shortSubtitle;
@@ -42,13 +58,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#fffdfa",
+  themeColor: "#fffdf9",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
-      <body><PuccaShell>{children}</PuccaShell></body>
+      <body className={`${geist.variable} ${sourceSerif.variable}`}><PuccaShell>{children}</PuccaShell></body>
     </html>
   );
 }

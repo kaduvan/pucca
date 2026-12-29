@@ -13,7 +13,7 @@ Sarvam Hackathon · Primary track **Stop Procrastinating** · Fallback track **O
 
 ## 60-Second Judge Walkthrough
 
-1. On **Today**, click **Play demo** to route the Tanglish sample. The review shows only this submission and its owner allocation. Choose **All saved tasks** for the full board. **Demo options** includes the Hinglish sample.
+1. On **Today**, click **Play demo** to route the Tanglish sample. Setup is available after the first review. Choose **Try your own task** to continue, **All saved tasks** for the full board, or **Demo options** for the Hinglish sample.
 2. On the plumber card, open **Task options → Reassign owner** and pick **Arun**. Use **History** in the same menu to see who made the change.
 3. Click **New task or demo → Enter my own → Scan notice → Try Sample School Notice**. Edit the OCR if needed, then click **Review routed items**, select one item, and confirm.
 4. Open **Evening brief and household tools**, simulate the 5:30 PM nudge, and mark the task done. Pick **தமிழ்** under **Profiles & language**, then select **Play Evening Brief** or **Copy Daily Family Summary**.

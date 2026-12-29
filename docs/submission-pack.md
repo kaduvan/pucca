@@ -10,6 +10,12 @@ Pucca — All in all Alagu Rajah · From "I told you" to confirmed. Route househ
 
 Suggested repo topics — `sarvam-ai`, `indian-languages`, `tanglish`, `voice-ai`, `nextjs`, `hackathon`.
 
+## Judge handoff
+
+- Start with **Live Pucca app → Play demo**. The sample shows the product without account setup, a microphone, or a family profile.
+- Show the result that matters for **Stop Procrastinating**. Reassign the plumber to Arun, enter a new plumber task, and point to the learned owner. Close a task from the simulated nudge to finish the loop.
+- Rehearse in a private browser on mobile with sound muted. The board should tell the story on its own, and the video provides a separate walkthrough. Keep any cached-fallback label visible.
+
 ## Draft progress post
 
 - We used five Sarvam products and kept translation and speech off the card-rendering path so the household sees assignments first.

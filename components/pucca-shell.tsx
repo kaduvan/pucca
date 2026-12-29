@@ -210,7 +210,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={workspace}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <header className="site-header">
+      <header className="site-header" data-screen={pathname === "/" ? "today" : undefined}>
         <div className="header-inner">
           <div className="header-top">
             <Link href="/" className="brand" aria-label={`${appName} home`} title={shortSubtitle}>

@@ -239,6 +239,12 @@ export default function TodayScreen() {
     setView("review");
   }
 
+  function enterOwnTask() {
+    setInputError("");
+    setReply(undefined);
+    setView("own");
+  }
+
   async function submitDump(value: string, source: "text" | "voice") {
     if (inFlight.current || voiceLock.current || judgeSample.busy) return false;
     const text = value.trim();
@@ -363,7 +369,7 @@ export default function TodayScreen() {
   </span>;
 
   return (
-    <div className="today-workspace">
+    <div className="today-workspace" data-today-view={view}>
       {view === "start" && (
         <section className="intake-start" aria-labelledby="intake-title">
           <h1 id="intake-title">What needs doing?</h1>
@@ -378,7 +384,7 @@ export default function TodayScreen() {
               <ChevronRight size={18} aria-hidden />
             </button>
             <button className="intake-choice" type="button" aria-labelledby="own-task-label" aria-describedby="own-task-description"
-              onClick={() => { setInputError(""); setReply(undefined); setView("own"); }}>
+              onClick={enterOwnTask}>
               <span className="intake-choice-icon"><PencilLine size={21} aria-hidden /></span>
               <span><strong id="own-task-label">Enter my own</strong><small id="own-task-description">Type a task, record your voice, or scan a notice.</small></span>
               <ChevronRight size={18} aria-hidden />
@@ -460,6 +466,9 @@ export default function TodayScreen() {
                   ))}
                 </ul>
               )}
+              {demoReview && <button type="button" className="button demo-next" disabled={working} onClick={enterOwnTask}>
+                Try your own task <ChevronRight size={15} aria-hidden />
+              </button>}
               {showSaved && reviewed.length > 0 && (
                 <div className="filters" role="group" aria-label="Board status filters">
                   {filters.map((option) => <button key={option} type="button" aria-pressed={option === filter} onClick={() => setFilter(option)}>{option}</button>)}
