@@ -48,7 +48,9 @@ export function StatusChip({ item }: { item: Item }) {
   return <span className={`status-chip status-${status}`}><Icon size={14} aria-hidden />{label}</span>;
 }
 
-export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
+export default function RoutingCard({ item, highlighted = false, condensed = false }: {
+  item: Item; highlighted?: boolean; condensed?: boolean;
+}) {
   const { store, actor, history, act, changeItem, trackEdit, activeProfile, briefLanguage, ownerFlashes } = useWorkspace();
   const [draftOpen, setDraftOpen] = useState(false);
   const [editing, setEditing] = useState<"due" | "amount" | "category">();
@@ -91,6 +93,32 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
     }
   }
 
+  const taskOptions = <>
+    {active && <>
+      <select className="reassign" aria-label={`Reassign ${item.title}`} value=""
+        onChange={(event) => { if (event.target.value) changeItem(item, "owner_id", event.target.value); }}>
+        <option value="">Reassign owner</option>
+        {store.state.profiles.filter((profile) => profile.id !== item.owner_id).map((profile) => (
+          <option key={profile.id} value={profile.id}>{profileName(profile)}</option>
+        ))}
+      </select>
+      <button type="button" className="button compact" aria-expanded={editing === "due"} onClick={() => startEdit("due")}>
+        <CalendarClock size={15} aria-hidden />Edit due date
+      </button>
+      <button type="button" className="button compact quiet" aria-expanded={editing === "category"}
+        onClick={() => startEdit("category")}>Edit category</button>
+      <button type="button" className="button compact" onClick={() =>
+        act(() => store.carryItemToTomorrow(item.id, actor), "Moved to tomorrow.")}>
+        <ArrowRight size={15} aria-hidden /> <span className="sr-only">→ </span>Tomorrow
+      </button>
+      {contact && <button type="button" className="button compact quiet" onClick={() => setDraftOpen(true)}>
+        <MessageSquare size={14} aria-hidden />Draft Msg
+      </button>}
+    </>}
+    <button type="button" className="button compact quiet" onClick={() => history(item)}><History size={15} aria-hidden />History</button>
+    {active && <button type="button" className="button compact quiet cancel-action" onClick={() => changeItem(item, "status", "cancelled")}>Cancel</button>}
+  </>;
+
   return (
     <article className={`routing-card${review ? " routing-card-review" : ""}${highlighted ? " routing-card-highlighted" : ""}`}>
       <div className="card-top">
@@ -130,39 +158,18 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
             <Check size={15} aria-hidden />Confirm
           </button>
         )}
-        {active && (
-          <>
-            <select className="reassign" aria-label={`Reassign ${item.title}`} value=""
-              onChange={(event) => { if (event.target.value) changeItem(item, "owner_id", event.target.value); }}>
-              <option value="">Reassign owner</option>
-              {store.state.profiles.filter((profile) => profile.id !== item.owner_id).map((profile) => (
-                <option key={profile.id} value={profile.id}>{profileName(profile)}</option>
-              ))}
-            </select>
-            {item.status !== "needs_confirmation" && (
-              <button type="button" className="button compact task-action" onClick={() => changeItem(item, "status", "done")}>
-                <Check size={15} aria-hidden />Mark Done
-              </button>
-            )}
-            <button type="button" className="button compact" aria-expanded={editing === "due"} onClick={() => startEdit("due")}>
-              <CalendarClock size={15} aria-hidden />Edit due date
-            </button>
-            <button type="button" className="button compact quiet" aria-expanded={editing === "category"}
-              onClick={() => startEdit("category")}>Edit category</button>
-            <button type="button" className="button compact" onClick={() =>
-              act(() => store.carryItemToTomorrow(item.id, actor), "Moved to tomorrow.")}>
-              <ArrowRight size={15} aria-hidden /> <span className="sr-only">→ </span>Tomorrow
-            </button>
-            {missingAmount && <button type="button" className="button compact" aria-expanded={editing === "amount"} onClick={() => startEdit("amount")}>
-              {item.money_type_hint === "price_cap" ? "Enter price cap" : "Enter amount"}
-            </button>}
-            {contact && <button type="button" className="button compact quiet" onClick={() => setDraftOpen(true)}>
-              <MessageSquare size={14} aria-hidden />Draft Msg
-            </button>}
-          </>
+        {active && item.status !== "needs_confirmation" && (
+          <button type="button" className="button compact task-action" onClick={() => changeItem(item, "status", "done")}>
+            <Check size={15} aria-hidden />Mark Done
+          </button>
         )}
-        <button type="button" className="button compact quiet" onClick={() => history(item)}><History size={15} aria-hidden />History</button>
-        {active && <button type="button" className="button compact quiet cancel-action" onClick={() => changeItem(item, "status", "cancelled")}>Cancel</button>}
+        {active && missingAmount && <button type="button" className="button compact" aria-expanded={editing === "amount"} onClick={() => startEdit("amount")}>
+          {item.money_type_hint === "price_cap" ? "Enter price cap" : "Enter amount"}
+        </button>}
+        {condensed ? <details className="card-options">
+          <summary>Task options</summary>
+          <div className="card-options-actions">{taskOptions}</div>
+        </details> : taskOptions}
       </div>
       {draftOpen && contact && <DraftMessage item={item} person={contact} close={() => setDraftOpen(false)} />}
       {active && editing && <form className="inline-edit card-edit" onSubmit={saveEdit} aria-describedby={error ? errorId : undefined}>

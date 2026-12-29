@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, ClipboardList, Clock3, FileUp, Play, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, AudioLines, CheckCheck, ChevronRight, Clock3, FileUp, PencilLine, Play, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type BriefInput, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
@@ -23,10 +23,12 @@ import type { Item } from "@/lib/types";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
+type TodayView = "start" | "own" | "demo" | "review";
 
 function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cached?: SpeechClip; closeStep: () => void }) {
   const { visibleItems, briefLanguage, nowIst, store, activeProfile, actor, act, changeItem } = useWorkspace();
   const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string; fallback: boolean }>();
+  const [playedCached, setPlayedCached] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [nudge, setNudge] = useState<{ itemId: string; clip: SpeechClip }>();
@@ -67,7 +69,7 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
   };
   const fingerprint = JSON.stringify([activeProfile?.id, body, target]);
   const currentGeneratedBrief = brief?.fingerprint === fingerprint ? brief : undefined;
-  const currentBrief = cached ?? currentGeneratedBrief?.clip;
+  const currentBrief = cached && cached.id === playedCached ? cached : currentGeneratedBrief?.clip;
 
   function simulateNudge() {
     if (!nudgeTarget || voice.disabled) return;
@@ -92,6 +94,12 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
 
   async function playBrief() {
     if (request.current || voice.disabled || currentBrief) return;
+    if (cached) {
+      audioPlayer.reserve(cached.id);
+      audioPlayer.prime();
+      setPlayedCached(cached.id);
+      return;
+    }
     const id = crypto.randomUUID();
     const controller = new AbortController();
     request.current = { controller, id };
@@ -141,7 +149,7 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
       </button>}
       {error && <p className="brief-reply" role="alert">{error}</p>}
       {currentBrief && <div className="brief-reply">
-        {cached && <strong>Cached sample brief</strong>}
+        {currentBrief === cached && <strong>Cached sample brief</strong>}
         {!cached && currentGeneratedBrief?.fallback && <strong>Local brief fallback</strong>}
         <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} onPlayback={closeStep} />
       </div>}
@@ -167,6 +175,10 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
 export default function TodayScreen() {
   const { store, activeProfile, visibleItems, actor, briefLanguage, selectProfile, trackEdit } = useWorkspace();
   const judge = useJudgeProgress(store.subscribe, store.getSnapshot);
+  const [view, setView] = useState<TodayView>("start");
+  const [latestIds, setLatestIds] = useState<string[]>([]);
+  const [showSaved, setShowSaved] = useState(false);
+  const [intakeSource, setIntakeSource] = useState<"demo" | "own" | "notice">();
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
@@ -182,12 +194,14 @@ export default function TodayScreen() {
   const [noticeOpen, setNoticeOpen] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const previousRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
   const judgeSample = useJudgeSample(store.getSnapshot, ({ result, clip, fallbackBrief }, baseline) => {
-    setHighlighted(store.applyExtraction(result, "Household", undefined, baseline));
+    const changed = store.applyExtraction(result, "Household", undefined, baseline);
     setCachedBrief(fallbackBrief ? { clip: fallbackBrief, items: store.getSnapshot().items } : undefined);
     setReply({ intent: result.intent, clip, clarify_question: result.clarify_question });
     selectProfile("all");
-    setFilter("All");
+    review(changed, "demo");
   });
 
   useEffect(() => () => {
@@ -199,12 +213,31 @@ export default function TodayScreen() {
     const timer = window.setTimeout(() => setHighlighted([]), 2800);
     return () => window.clearTimeout(timer);
   }, [highlighted]);
-  const items = visibleItems.filter((item) => {
+  useEffect(() => {
+    if (view === "own") inputRef.current?.focus();
+    if (view === "review") resultRef.current?.focus();
+  }, [view, latestIds]);
+
+  const reviewed = showSaved ? visibleItems : visibleItems.filter(({ id }) => latestIds.includes(id));
+  const items = reviewed.filter((item) => {
+    if (!showSaved) return true;
     if (filter === "Needs Confirmation") return item.status === "needs_confirmation";
     if (filter === "Pending") return isPending(item);
     if (filter === "Done") return item.status === "done";
     return true;
   });
+  const allocation = new Map<string | undefined, number>();
+  for (const item of reviewed) allocation.set(item.owner_id, (allocation.get(item.owner_id) ?? 0) + 1);
+
+  function review(ids: string[], source: NonNullable<typeof intakeSource>) {
+    if (!ids.length) return;
+    setLatestIds(ids);
+    setIntakeSource(source);
+    setHighlighted(ids);
+    setShowSaved(false);
+    setFilter("All");
+    setView("review");
+  }
 
   async function submitDump(value: string, source: "text" | "voice") {
     if (inFlight.current || voiceLock.current || judgeSample.busy) return false;
@@ -260,11 +293,12 @@ export default function TodayScreen() {
         const apply = () => store.applyExtraction(result, actor, activeProfile?.id);
         const changed = correction?.type === "update_item"
           ? trackEdit(correction.target.id, apply, "Item updated.") : apply();
-        setHighlighted(changed);
+        review(changed, "own");
         if (source === "voice" && result.actions.some((action) =>
           action.type === "update_item" && action.patch.status === "done" && changed.includes(action.target.id))) judge.closeStep();
-        setFilter("All");
         if (source === "text") setDump("");
+      } else {
+        setView("own");
       }
       setReply({
         intent: result.intent, clip: { id: result.request_id, text: result.spoken_reply, language: body.brief_language },
@@ -311,6 +345,7 @@ export default function TodayScreen() {
     setSampleToReplace(undefined);
     setInputError("");
     setReply(undefined);
+    setView("demo");
     setDebug(new URLSearchParams(window.location.search).get("debug") === "1");
     void judgeSample.start(sample, transcribeSamples);
   }
@@ -321,117 +356,182 @@ export default function TodayScreen() {
     else startSample(sample);
   }
   const { run } = judgeSample;
+  const working = busy || judgeSample.busy || Boolean(voiceOwner);
+  const demoReview = view === "review" && intakeSource === "demo" && !showSaved;
+  const demoBadge = run?.mode && <span className={"tag sample-mode-" + run.mode.toLowerCase()}>
+    {run.mode === "Live" ? "Live Sarvam Pipeline" : "Cached fallback used (live API slow/unavailable)"}
+  </span>;
 
   return (
-    <>
-      <section className="page-title today-title">
-        <div><p className="eyebrow">Home · Household</p><h1>Today</h1></div>
-        <p className="page-intro">Get it out of your head and into the right hands.</p>
-      </section>
-      <section className="composer" aria-labelledby="composer-title">
-        <div className="composer-heading">
-          <div><h2 id="composer-title">What needs doing?</h2>
-            {store.state.items.length > 0 && <p>Drop tasks, payments, and reminders in one go.</p>}</div>
-          <span className="local-tag"><span aria-hidden />Typed routing</span>
-        </div>
-        {store.state.items.length === 0 && <p className="empty-punchline">{fullPunchline}</p>}
-        <form onSubmit={submit}>
-          <div className="composer-input">
-            <VoiceRecorder claim={() => claimVoice("dump")} release={releaseVoice}
-              disabled={busy || judgeSample.busy || voiceOwner === "brief"} onRun={routeVoice} />
-            <div className="input-wrap">
-              <label htmlFor="household-dump" className="sr-only">Household dump</label>
-              <textarea id="household-dump" rows={2} value={dump} maxLength={1500} disabled={busy} aria-describedby={inputError ? "dump-error" : undefined}
-                aria-invalid={Boolean(inputError)} placeholder="Groceries tomorrow. Pay the electricity bill ₹500…" onChange={(event) => { setDump(event.target.value); setInputError(""); }} />
-            </div>
-            <button className="button primary submit-button" type="submit" disabled={busy || judgeSample.busy || Boolean(voiceOwner)}>
-              {busy ? "Routing…" : "Submit"} <ChevronRight size={17} aria-hidden />
+    <div className="today-workspace">
+      {view === "start" && (
+        <section className="intake-start" aria-labelledby="intake-title">
+          <h1 id="intake-title">What needs doing?</h1>
+          <p className={store.state.items.length ? "intake-intro" : "empty-punchline"}>
+            {store.state.items.length ? "Route a household task to the right person." : fullPunchline}
+          </p>
+          <div className="intake-choices">
+            <button className="intake-choice demo-choice" type="button" aria-labelledby="play-demo-label" aria-describedby="play-demo-description"
+              onClick={() => playSample(samples.tanglish_demo)}>
+              <span className="intake-choice-icon"><Play size={21} aria-hidden /></span>
+              <span><strong id="play-demo-label">Play demo</strong><small id="play-demo-description">See how a Tanglish sample gets routed.</small></span>
+              <ChevronRight size={18} aria-hidden />
+            </button>
+            <button className="intake-choice" type="button" aria-labelledby="own-task-label" aria-describedby="own-task-description"
+              onClick={() => { setInputError(""); setReply(undefined); setView("own"); }}>
+              <span className="intake-choice-icon"><PencilLine size={21} aria-hidden /></span>
+              <span><strong id="own-task-label">Enter my own</strong><small id="own-task-description">Type a task, record your voice, or scan a notice.</small></span>
+              <ChevronRight size={18} aria-hidden />
             </button>
           </div>
-          {inputError && <p className="input-error" id="dump-error" role="alert">{inputError}</p>}
-        </form>
-        {reply && <div className={`extract-reply extract-${reply.intent}`} role="status" aria-live="polite">
-          <strong>{reply.intent === "clarify" ? "Pucca needs a detail" : reply.intent === "out_of_scope" ? "Outside Pucca’s scope" : "Pucca’s reply"}</strong>
-          <p>{reply.clip.text}</p>
-          {reply.clarify_question && reply.clarify_question !== reply.clip.text && <p>{reply.clarify_question}</p>}
-          {reply.elapsed !== undefined && <small>Extraction · {reply.elapsed} ms</small>}
-          <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />
-        </div>}
-        <div className="composer-tools">
-          <button className="button compact" type="button" disabled={busy || judgeSample.busy || Boolean(voiceOwner)}
-            onClick={() => setNoticeOpen(true)}><FileUp size={16} aria-hidden />Scan Notice</button>
-          <div className="sample-buttons">
-            {Object.values(samples).map((sample) => <button key={sample.id} className="button compact sample-button" type="button"
-              disabled={busy || judgeSample.busy || Boolean(voiceOwner)} onClick={() => playSample(sample)}>
-              <Play size={14} aria-hidden />Play {sample.label}
-            </button>)}
-          </div>
-        </div>
-        <label className="sample-option"><input type="checkbox" checked={transcribeSamples} disabled={judgeSample.busy}
-          onChange={(event) => setTranscribeSamples(event.target.checked)} /> Transcribe sample audio if available</label>
-        {run && <div className="sample-run">
-          <div className="sample-run-heading">
-            <strong>{run.sample.label}</strong>
-            {run.mode && <span className={`tag sample-mode-${run.mode.toLowerCase()}`}>
-              {run.mode === "Live" ? "Live Sarvam Pipeline" : "Cached fallback used (live API slow/unavailable)"}
-            </span>}
-          </div>
-          <div className="sample-transcript" data-animating={run.animating || run.playing}>
-            <span role="status">{run.playing ? "Playing sample audio" : run.animating ? "Reading sample transcript" : "Sample transcript"}</span>
-            <p>{run.transcript}</p>
-          </div>
-          {run.error && <p className="input-error" role="alert">{run.error}</p>}
-          {run.tts?.prerecorded && <p className="sample-audio-note">Playing the prerecorded fallback reply.</p>}
-          {debug && <details className="sample-debug" open>
-            <summary>Pipeline timings</summary>
-            <dl>
-              <div><dt>STT ms</dt><dd>{run.sttMs ?? "—"}</dd></div>
-              <div><dt>Extract ms</dt><dd>{run.extractMs ?? "—"}</dd></div>
-              <div><dt>TTS ms</dt><dd>{run.tts?.ms ?? "—"}</dd></div>
-              <div><dt>Cache HIT/MISS</dt><dd>{run.tts?.cache ?? "—"}</dd></div>
-              <div><dt>Mode (Live/Fallback)</dt><dd>{run.mode ?? "—"}</dd></div>
-            </dl>
-            {[run.sttError, run.extractError, run.tts?.error].filter(Boolean).map((error) => <p key={error}>{error}</p>)}
-          </details>}
-        </div>}
-      </section>
-      <JudgeStrip progress={judge.progress} hide={judge.hide} />
-      <div className="board-layout">
-        <section aria-labelledby="board-title" className="board">
-          <LoadBalanceStrip />
-          <div className="section-heading">
-            <div><h2 id="board-title">Routing Board</h2><p>{activeProfile ? `Visible to ${profileName(activeProfile)}` : "One glance at who’s doing what."}</p></div>
-            <span className="count-label">{visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}</span>
-          </div>
-          <div className="filters" role="group" aria-label="Board status filters">
-            {filters.map((option) => <button key={option} type="button" aria-pressed={option === filter} onClick={() => setFilter(option)}>{option}</button>)}
-          </div>
-          {items.length > 0 ? (
-            <div className="routing-grid">{items.map((item) => <RoutingCard key={item.id} item={item} highlighted={highlighted.includes(item.id)} />)}</div>
-          ) : visibleItems.length === 0 ? (
-            <div className="empty-state">
-              <span className="empty-icon"><ClipboardList size={29} aria-hidden /></span>
-              <h3>{store.state.items.length ? "Nothing visible here yet" : "Your board is ready"}</h3>
-              {store.state.items.length ? <p>Switch profiles to see other items in the household view.</p> : (
-                <><p>In 60 seconds, go from a household dump to a plan everyone can follow.</p>
-                  <ol className="flow-list">
-                    <li><span>1</span>Type or try a sample</li>
-                    <li><span>2</span>Review who owns each task</li>
-                    <li><span>3</span>Confirm and follow through</li>
-                  </ol>
-                  <button type="button" className="button compact" onClick={() => {
-                    document.getElementById("household-dump")?.focus();
-                  }}><ArrowDown size={15} className="point-up" aria-hidden />Add your first task</button>
-                </>
-              )}
-            </div>
-          ) : <p className="empty-inline"><Sparkles size={16} aria-hidden />No items match this filter.</p>}
+          {store.state.items.length > 0 && (
+            <button className="saved-task-link" type="button" onClick={() => { setShowSaved(true); setFilter("All"); setView("review"); }}>
+              View saved tasks <ChevronRight size={15} aria-hidden />
+            </button>
+          )}
         </section>
-        <EveningBrief closeStep={judge.closeStep} cached={!activeProfile && cachedBrief?.items === store.state.items ? cachedBrief.clip : undefined} voice={{
-          claim: () => claimVoice("brief"), release: releaseVoice,
-          disabled: busy || judgeSample.busy || Boolean(voiceOwner), onRun: routeVoice,
-        }} />
-      </div>
+      )}
+
+      {view !== "start" && (
+        <>
+          <button className="today-back button quiet" type="button" disabled={working} onClick={() => {
+            setReply(undefined);
+            setInputError("");
+            setView("start");
+          }}><ArrowLeft size={16} aria-hidden />{view === "review" ? "New task or demo" : "Back to choices"}</button>
+
+          {view === "own" && (
+            <section className="intake-panel" aria-labelledby="own-title">
+              <h1 id="own-title">Enter my own</h1>
+              <form onSubmit={submit}>
+                <label htmlFor="household-dump">What needs doing?</label>
+                <textarea ref={inputRef} id="household-dump" rows={3} value={dump} maxLength={1500} disabled={working}
+                  aria-describedby={inputError ? "dump-error" : undefined} aria-invalid={Boolean(inputError)}
+                  placeholder="Groceries tomorrow. Pay the electricity bill ₹500…"
+                  onChange={(event) => { setDump(event.target.value); setInputError(""); }} />
+                <button className="button primary intake-submit" type="submit" disabled={working}>
+                  {busy ? "Routing…" : "Route tasks"}<ChevronRight size={16} aria-hidden />
+                </button>
+              </form>
+              <div className="intake-alternatives">
+                <VoiceRecorder claim={() => claimVoice("dump")} release={releaseVoice}
+                  disabled={busy || judgeSample.busy || voiceOwner === "brief"} onRun={routeVoice} />
+                <button className="button" type="button" disabled={working} onClick={() => setNoticeOpen(true)}>
+                  <FileUp size={16} aria-hidden />Scan notice
+                </button>
+              </div>
+            </section>
+          )}
+
+          {view === "demo" && (
+            <section className="intake-panel" aria-labelledby="demo-title">
+              <h1 id="demo-title">Play demo</h1>
+              {judgeSample.busy && <p className="intake-progress" role="status">Routing the sample…</p>}
+            </section>
+          )}
+
+          {inputError && <p className="input-error" id="dump-error" role="alert">{inputError}</p>}
+          {busy && <p className="intake-progress" role="status">Finding tasks and assigning owners…</p>}
+
+          {view === "review" && (
+            <section className="intake-panel review-panel" aria-labelledby="board-title">
+              <div className="review-heading">
+                <div>
+                  <h1 id="board-title" ref={resultRef} tabIndex={-1}>
+                    {showSaved ? "Saved tasks" : intakeSource === "demo" ? "Demo routing" : "Your routing results"}
+                  </h1>
+                  <p>{showSaved
+                    ? activeProfile ? "Visible to " + profileName(activeProfile) : "All household tasks saved in this browser."
+                    : "Tasks from this submission. Review who owns each one."}</p>
+                  {demoReview && demoBadge}
+                </div>
+                <span className="count-label">{reviewed.length} {reviewed.length === 1 ? "task" : "tasks"}</span>
+              </div>
+              {latestIds.length > 0 && (
+                <div className="result-scope" role="group" aria-label="Which tasks to show">
+                  <button type="button" aria-pressed={!showSaved} onClick={() => setShowSaved(false)}>This submission</button>
+                  <button type="button" aria-pressed={showSaved} onClick={() => setShowSaved(true)}>All saved tasks</button>
+                </div>
+              )}
+              {allocation.size > 0 && (
+                <ul className="allocation-list" aria-label="Task allocation">
+                  {Array.from(allocation, ([id, count]) => (
+                    <li key={id ?? "unassigned"}>{profileName(store.state.profiles.find((profile) => profile.id === id))} <strong>{count}</strong></li>
+                  ))}
+                </ul>
+              )}
+              {showSaved && reviewed.length > 0 && (
+                <div className="filters" role="group" aria-label="Board status filters">
+                  {filters.map((option) => <button key={option} type="button" aria-pressed={option === filter} onClick={() => setFilter(option)}>{option}</button>)}
+                </div>
+              )}
+              {items.length > 0 ? (
+                <div className="routing-grid">{items.map((item) => (
+                  <RoutingCard key={item.id} item={item} condensed highlighted={highlighted.includes(item.id)} />
+                ))}</div>
+              ) : (
+                <p className="empty-inline">{reviewed.length > 0 ? "No tasks match this filter." : activeProfile
+                  ? "No tasks in this view are visible to this profile. Switch profiles to review them."
+                  : "There are no saved tasks here."}</p>
+              )}
+            </section>
+          )}
+
+          {reply && <div className={"extract-reply extract-" + reply.intent} role="status" aria-live="polite">
+            <strong>{reply.intent === "clarify" ? "Pucca needs a detail" : reply.intent === "out_of_scope" ? "Outside Pucca’s scope" : "Pucca’s reply"}</strong>
+            <p>{reply.clip.text}</p>
+            {reply.clarify_question && reply.clarify_question !== reply.clip.text && <p>{reply.clarify_question}</p>}
+            {reply.elapsed !== undefined && <small>Extraction · {reply.elapsed} ms</small>}
+            <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />
+          </div>}
+
+          {run && (view === "demo" || demoReview) && (
+            <section className="sample-run" aria-label="Demo details">
+              <div className="sample-run-heading">
+                <strong>{run.sample.label}</strong>
+                {view === "demo" && demoBadge}
+              </div>
+              <details className="sample-transcript" open={view === "demo" || undefined}>
+                <summary>Sample transcript</summary><p>{run.transcript}</p>
+              </details>
+              {run.error && <p className="input-error" role="alert">{run.error}</p>}
+              {run.tts?.prerecorded && <p className="sample-audio-note">Playing the prerecorded fallback reply.</p>}
+              <details className="secondary-panel">
+                <summary>Demo options</summary>
+                <div className="sample-buttons">
+                  {Object.values(samples).map((sample) => <button key={sample.id} className="button sample-button" type="button"
+                    disabled={working} onClick={() => playSample(sample)}><Play size={14} aria-hidden />Play {sample.label}</button>)}
+                </div>
+                <label className="sample-option"><input type="checkbox" checked={transcribeSamples} disabled={working}
+                  onChange={(event) => setTranscribeSamples(event.target.checked)} /> Transcribe sample audio if available</label>
+              </details>
+              {debug && <details className="sample-debug" open>
+                <summary>Pipeline timings</summary>
+                <dl>
+                  <div><dt>STT ms</dt><dd>{run.sttMs ?? "—"}</dd></div>
+                  <div><dt>Extract ms</dt><dd>{run.extractMs ?? "—"}</dd></div>
+                  <div><dt>TTS ms</dt><dd>{run.tts?.ms ?? "—"}</dd></div>
+                  <div><dt>Cache HIT/MISS</dt><dd>{run.tts?.cache ?? "—"}</dd></div>
+                  <div><dt>Mode (Live/Fallback)</dt><dd>{run.mode ?? "—"}</dd></div>
+                </dl>
+                {[run.sttError, run.extractError, run.tts?.error].filter(Boolean).map((error) => <p key={error}>{error}</p>)}
+              </details>}
+            </section>
+          )}
+
+          {view === "review" && (
+            <details className="secondary-panel review-tools">
+              <summary>Evening brief and household tools</summary>
+              <LoadBalanceStrip />
+              {intakeSource === "demo" && <JudgeStrip progress={judge.progress} hide={judge.hide} />}
+              <EveningBrief closeStep={judge.closeStep} cached={!activeProfile && cachedBrief?.items === store.state.items ? cachedBrief.clip : undefined} voice={{
+                claim: () => claimVoice("brief"), release: releaseVoice, disabled: working, onRun: routeVoice,
+              }} />
+            </details>
+          )}
+        </>
+      )}
+
       {sampleToReplace && <Modal title="Replace board with sample?" close={() => setSampleToReplace(undefined)}>
         <p className="modal-description">This replaces the current cards, money entries, and history with the {sampleToReplace.label}.</p>
         <div className="modal-actions">
@@ -440,7 +540,7 @@ export default function TodayScreen() {
         </div>
       </Modal>}
       {noticeOpen && <NoticeIntake close={() => setNoticeOpen(false)} language={languageIds[briefLanguage]}
-        onAdded={(ids) => { setHighlighted(ids); setFilter("All"); }} />}
-    </>
+        onAdded={(ids) => review(ids, "notice")} />}
+    </div>
   );
 }

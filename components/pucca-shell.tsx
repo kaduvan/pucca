@@ -90,8 +90,10 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   const hydrated = useDemoHydrated();
   const ownerFlashes = useOwnerFlashes(store.subscribe, store.getSnapshot);
   const rulesId = useId();
+  const controlsId = useId();
   const [, setTick] = useState(0);
   const [profileId, setProfileId] = useState("all");
+  const [todayControlsOpen, setTodayControlsOpen] = useState(false);
   const [briefLanguage, setBriefLanguage] = useState<BriefLanguage>("Tanglish");
   const [historyId, setHistoryId] = useState<string>();
   const [resetOpen, setResetOpen] = useState(false);
@@ -269,7 +271,11 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               </section>
             </section>
           </div>
-          <div className="header-controls">
+          {pathname === "/" && <button type="button" className="workspace-settings" aria-expanded={todayControlsOpen}
+            aria-controls={controlsId} onClick={() => setTodayControlsOpen((open) => !open)}>
+            Profiles &amp; language
+          </button>}
+          <div className="header-controls" id={controlsId} hidden={pathname === "/" && !todayControlsOpen}>
             <div className="profile-controls">
               <div className="profile-row" role="group" aria-label="Profile switcher">
                 <button aria-pressed={!activeProfile} title="All household profiles" onClick={() => selectProfile("all")}>All</button>
