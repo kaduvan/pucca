@@ -8,8 +8,8 @@ Pucca assigns the work, asks the owner to confirm, and brings open or repeatedly
 
 Sarvam Hackathon · Primary track **Stop Procrastinating** · Fallback track **Open Initiative**
 
-- **Live demo** — `[LIVE_URL]` (pending)
-- **Demo video** — `[DEMO_VIDEO_URL]` (pending)
+- [Open the live Pucca app](https://pucca.premkumar-85d.workers.dev/)
+- [Watch the 60-second demo](https://pucca.premkumar-85d.workers.dev/demo/)
 
 ## 60-Second Judge Walkthrough
 
@@ -57,7 +57,7 @@ Separate transliteration and language-detection calls were left out of the routi
 Mobile-first installable web app (works on phone browsers and Add to Home Screen; no native store app or offline sync in MVP).
 
 1. Use Node.js 22 or newer and run `npm ci`.
-2. Copy `.env.example` to `.env.local`, then set `SARVAM_API_KEY` there. On Vercel, add the key as a server environment variable for the applicable environments. Set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin if using a custom domain so share cards resolve correctly.
+2. Copy `.env.example` to `.env.local`, then set `SARVAM_API_KEY` there. Pucca is hosted on Cloudflare Workers. For deployment, add the key as a Worker secret and set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin at build time so share cards resolve correctly.
 3. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
 4. Run `npm test`, `npx tsc --noEmit`, `npm run lint`, and `npm run build` before publishing. Check `GET /api/health` after deployment for a status response with an IST timestamp.
 

@@ -1,8 +1,8 @@
 # Pucca submission pack
 
-Live demo: `[LIVE_URL]` (pending)
+[Live Pucca app](https://pucca.premkumar-85d.workers.dev/)
 
-Demo video: `[DEMO_VIDEO_URL]` (pending)
+[60-second demo video](https://pucca.premkumar-85d.workers.dev/demo/)
 
 ## GitHub Repo About
 
