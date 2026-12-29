@@ -25,9 +25,10 @@ function groupFor(type: MoneyEntry["type"]): Group {
 }
 
 function LedgerEntry({ entry, item }: { entry: MoneyEntry; item: Item }) {
-  const { store, history, notify, actor } = useWorkspace();
+  const { store, history, notify, actor, trackEdit } = useWorkspace();
   const [editing, setEditing] = useState<"adjust" | "settle">();
   const [amount, setAmount] = useState("");
+  const [type, setType] = useState(entry.type);
   const [due, setDue] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -38,6 +39,7 @@ function LedgerEntry({ entry, item }: { entry: MoneyEntry; item: Item }) {
 
   function begin(mode: typeof editing) {
     setAmount(String(entry.amount));
+    setType(entry.type);
     setDue(dueEditorValue(item.due_at));
     setNote("");
     setError("");
@@ -51,11 +53,11 @@ function LedgerEntry({ entry, item }: { entry: MoneyEntry; item: Item }) {
         store.settleMoneyEntry(entry.id, actor, note);
         notify("Payment settled.");
       } else {
-        store.editMoneyEntry(entry.id, {
+        trackEdit(item.id, () => store.editMoneyEntry(entry.id, {
           amount,
           due: due === dueEditorValue(item.due_at) ? undefined : due,
-        }, actor);
-        notify("Money entry updated.");
+          type: type === entry.type ? undefined : type,
+        }, actor), "Money entry updated.");
       }
       setEditing(undefined);
     } catch (failure) {
@@ -89,6 +91,12 @@ function LedgerEntry({ entry, item }: { entry: MoneyEntry; item: Item }) {
     </p>}
     {editing && <form className="inline-edit ledger-edit" onSubmit={save} aria-describedby={error ? errorId : undefined}>
       {editing === "adjust" ? <>
+        {entry.type !== "settled" && <label>Money type
+          <select value={type} onChange={(event) => { setType(event.target.value as MoneyEntry["type"]); setError(""); }}>
+            {Object.entries(moneyLabels).filter(([key]) => key !== "settled")
+              .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>}
         <label>{cap ? "Price cap (₹)" : "Amount (₹)"}
           <input inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} required />
         </label>

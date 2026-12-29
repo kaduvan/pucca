@@ -7,8 +7,9 @@ import { createContext, Fragment, useContext, useEffect, useId, useRef, useState
 import { canProfileViewItem } from "@/lib/routing";
 import { useDemoHydrated, useDemoStore } from "@/lib/store";
 import { useOwnerFlashes } from "@/hooks/useOwnerFlashes";
+import { computeAccuracyStats } from "@/lib/learning";
 import { formatIstAudit, getNowIst } from "@/lib/time";
-import { defaultOwnershipRules, profileIdSchema, type Item, type OwnershipRules, type Profile } from "@/lib/types";
+import { defaultOwnershipRules, profileIdSchema, type Item, type LearnedRule, type OwnershipRules, type Profile } from "@/lib/types";
 
 const views = [
   { href: "/", name: "Today", Icon: CalendarDays },
@@ -28,6 +29,13 @@ export function profileName(profile?: Profile) {
   return profile?.name.split("/")[0].trim() ?? "Unassigned";
 }
 
+export function learnedRuleSummary(rule: LearnedRule, profiles: readonly Profile[]) {
+  const owner = rule.preferred_owner && profileName(profiles.find(({ id }) => id === rule.preferred_owner));
+  const options = [owner, rule.preferred_category, rule.preferred_money_type]
+    .filter(Boolean).map((value) => value!.replaceAll("_", " "));
+  return `${rule.pattern_key} → ${options.join(" · ")}`;
+}
+
 type Workspace = {
   store: ReturnType<typeof useDemoStore>;
   activeProfile: Profile | undefined;
@@ -40,6 +48,7 @@ type Workspace = {
   notify: (message: string) => void;
   act: (action: () => void, message?: string) => void;
   changeItem: (item: Item, field: "owner_id" | "status", value: string) => void;
+  trackEdit: <T>(itemId: string, change: () => T, message: string) => T;
   ownerFlashes: ReturnType<typeof useOwnerFlashes>;
 };
 
@@ -94,6 +103,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
     : store.state.items;
   const historyItem = visibleItems.find((item) => item.id === historyId);
   const actor = activeProfile ? profileName(activeProfile) : "Household";
+  const accuracy = computeAccuracyStats(store.state.feedback_log);
 
   useEffect(() => {
     const timer = window.setInterval(() => setTick((tick) => tick + 1), 30_000);
@@ -108,7 +118,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(undefined), Math.max(0, undo.expires - performance.now()));
+    const timer = window.setTimeout(() => setUndo(undefined), Math.max(0, undo.expires - Date.now()));
     return () => window.clearTimeout(timer);
   }, [undo]);
 
@@ -133,6 +143,35 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
     setProfileId(id);
   }
 
+  function recentCorrection(itemId: string, ids: readonly string[]) {
+    const latest = store.getSnapshot();
+    const event = latest.feedback_log.findLast((entry) => entry.item_id === itemId &&
+      entry.signal === "corrected" && entry.rule_id && ids.includes(entry.id));
+    const rule = latest.learned_rules.find(({ id }) => id === event?.rule_id);
+    return rule ? `Learned: ${learnedRuleSummary(rule, latest.profiles)}` : undefined;
+  }
+
+  function trackEdit<T>(itemId: string, change: () => T, text: string) {
+    const previous = store.getSnapshot();
+    const before = previous.items.find(({ id }) => id === itemId);
+    if (!before || (activeProfile && !canProfileViewItem(activeProfile, before))) {
+      throw new Error("This item is no longer visible in your profile.");
+    }
+    const result = change();
+    const latest = store.getSnapshot();
+    const last = latest.eventLog.findLast((entry) => entry.item_id === itemId);
+    if (!last || previous.eventLog.some(({ id }) => id === last.id)) return result;
+    const keys = new Set(previous.feedback_log.map(({ id }) => id));
+    const ids = latest.feedback_log.filter((entry) => entry.item_id === itemId && !keys.has(entry.id)).map(({ id }) => id);
+    const moneyBefore = previous.moneyEntries.find(({ item_id }) => item_id === itemId);
+    setUndo({
+      text: recentCorrection(itemId, ids) ?? text,
+      expires: Date.parse(last.at) + 6000,
+      run: () => store.undoItemEdit(before, moneyBefore, last.id, ids, actor),
+    });
+    return result;
+  }
+
   function changeItem(item: Item, field: "owner_id" | "status", value: string) {
     act(() => {
       const before = store.getSnapshot().items.find((entry) => entry.id === item.id);
@@ -153,7 +192,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
       const after = items.find((entry) => entry.id === item.id);
       const last = eventLog.findLast((event) => event.item_id === item.id);
       if (after && last) setUndo({
-        text, expires: performance.now() + 6000,
+        text: recentCorrection(item.id, last.feedback_ids ?? []) ?? text, expires: Date.parse(last.at) + 6000,
         run: () => store.undoItemChange(before, after, field, actor, last.id),
       });
     });
@@ -162,7 +201,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   const workspace: Workspace = {
     store, activeProfile, selectProfile, visibleItems, briefLanguage, actor,
     nowIst: hydrated ? getNowIst() : "",
-    history: (item) => setHistoryId(item.id), notify, act, changeItem, ownerFlashes,
+    history: (item) => setHistoryId(item.id), notify, act, changeItem, trackEdit, ownerFlashes,
   };
 
   return (
@@ -207,6 +246,26 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               </div>
               <button type="button" className="reset-rules" onClick={() =>
                 act(() => store.updateOwnershipRules(defaultOwnershipRules, actor), "Default rules restored.")}>Reset Defaults</button>
+              <section className="learned-memory" aria-labelledby={`${rulesId}-memory`}>
+                <h2 id={`${rulesId}-memory`}>Learned Memory</h2>
+                <p>Learns locally from your confirmations and corrections — editable anytime.</p>
+                {accuracy.firstPassRatePct !== null && <p className="memory-fit" role="status">
+                  First-pass fit: {accuracy.firstPassRatePct}% · {accuracy.accepted} accepted · {accuracy.corrected} corrected
+                </p>}
+                {store.state.learned_rules.length ? <ul>
+                  {store.state.learned_rules.map((rule) => <li key={rule.id}>
+                    <div><strong>{learnedRuleSummary(rule, store.state.profiles)}</strong>
+                      <p>Corrected {rule.correction_count}× · confirmed {rule.accept_count}×</p></div>
+                    <button type="button" className="button compact" aria-label={`Forget ${rule.pattern_key}`}
+                      onClick={() => act(() => store.forgetLearnedRule(rule.id, actor), "Learned rule forgotten.")}>Forget</button>
+                  </li>)}
+                </ul> : <p>No learned rules yet.</p>}
+                {(store.state.learned_rules.length > 0 || store.state.feedback_log.length > 0) && <button type="button"
+                  className="reset-rules" onClick={() => act(() => {
+                    setUndo(undefined);
+                    store.clearLearnedMemory(actor);
+                  }, "Learned memory cleared.")}>Clear Learned Memory</button>}
+              </section>
             </section>
           </div>
           <div className="header-controls">
@@ -256,7 +315,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               .map((event) => (
                 <li key={event.id}>
                   <strong>{event.actor ?? "Pucca"}</strong>
-                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled", rules: "Updated rules", carried_forward: "Carried forward" }[event.action]}</span>
+                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Edited details", undo: "Undid change", reschedule: "Rescheduled", rules: "Updated rules", carried_forward: "Carried forward" }[event.action]}</span>
                   <time dateTime={event.at}>{formatIstAudit(event.at)} IST</time>
                   <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details : "No note recorded."}</p>
                 </li>
@@ -288,7 +347,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
         {undo && <div className="toast">{undo.text}
           <button type="button" onClick={() => {
             setUndo(undefined);
-            if (performance.now() < undo.expires) act(undo.run, "Change undone.");
+            if (Date.now() < undo.expires) act(undo.run, "Change undone.");
             else notify("The undo window has closed.");
           }}>Undo</button>
         </div>}

@@ -58,17 +58,22 @@ export function sampleDeadline(span: string, nowIst: string): string | undefined
   return deadline ? `${resolveRelativeDay(deadline.day, nowIst)}T${deadline.time}:00+05:30` : undefined;
 }
 
-export function buildSampleFallback(sample: DemoSample, state: Pick<DemoState, "household" | "profiles">, nowIst: string, requestId: string) {
+export function buildSampleFallback(sample: DemoSample, state: Pick<DemoState, "household" | "profiles"> & Partial<Pick<DemoState, "learned_rules">>, nowIst: string, requestId: string) {
   const items = sample.items.map(({ when, ...task }, index) => routeCandidate({
     ...task, source: "sample",
     due_at: when ? `${resolveRelativeDay(when.day, nowIst)}T${when.time}:00+05:30` : undefined,
   }, state.profiles, { id: `${requestId}:${index}`, householdId: state.household.id, nowIst,
-    ownership_rules: state.household.ownership_rules }));
+    ownership_rules: state.household.ownership_rules, learned_rules: state.learned_rules }));
 
+  const reassigned = items.some(({ item }) => item.route_reason?.startsWith("Learned:"));
+  const spoken_reply = reassigned
+    ? sample.language === "tanglish" ? "Anju tasks ready. Yaarukku assign aachu nu board-la paarunga." :
+      "Paanch tasks ready hain. Kaun kya karega, board par dekhiye."
+    : sample.spoken_reply;
   const result: ExtractResult = {
     intent: "actions", actions: items.map((item) => ({ type: "create_item", ...item })),
-    spoken_reply: sample.spoken_reply, clarify_question: null,
+    spoken_reply, clarify_question: null,
     request_id: requestId, metadata: { extract_ms: 0 },
   };
-  return { items, spoken_reply: sample.spoken_reply, evening_brief: sample.evening_brief, result };
+  return { items, spoken_reply, evening_brief: sample.evening_brief, result };
 }

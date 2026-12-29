@@ -7,7 +7,7 @@ import { useTranslationText } from "@/hooks/useTranslationText";
 import { briefTranslationTarget } from "@/lib/translation";
 import { formatIstShort, isOverdue } from "@/lib/time";
 import type { Item, MoneyEntry } from "@/lib/types";
-import { profileName, useWorkspace } from "./pucca-shell";
+import { learnedRuleSummary, profileName, useWorkspace } from "./pucca-shell";
 import DraftMessage, { externalContact } from "./draft-message";
 
 export const categoryLabels: Record<Item["category"], string> = {
@@ -49,9 +49,9 @@ export function StatusChip({ item }: { item: Item }) {
 }
 
 export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
-  const { store, actor, history, notify, act, changeItem, activeProfile, briefLanguage, ownerFlashes } = useWorkspace();
+  const { store, actor, history, act, changeItem, trackEdit, activeProfile, briefLanguage, ownerFlashes } = useWorkspace();
   const [draftOpen, setDraftOpen] = useState(false);
-  const [editing, setEditing] = useState<"due" | "amount">();
+  const [editing, setEditing] = useState<"due" | "amount" | "category">();
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const errorId = useId();
@@ -63,23 +63,29 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
   const nameOf = (id?: string) => profileName(store.state.profiles.find((profile) => profile.id === id));
   const review = item.status === "needs_confirmation";
   const entries = store.state.moneyEntries.filter((entry) => entry.item_id === item.id);
+  const correction = store.state.feedback_log.findLast((entry) => entry.item_id === item.id &&
+    entry.signal === "corrected" && !entry.reverted && entry.rule_id);
+  const learned = store.state.learned_rules.find(({ id }) => id === correction?.rule_id);
   const missingAmount = review && !entries.length &&
     (item.money_type_hint || item.category === "money_bills") &&
     /Amount is (?:invalid|missing)/.test(item.needs_confirmation_reason ?? "");
 
-  function startEdit(field: "due" | "amount") {
+  function startEdit(field: "due" | "amount" | "category") {
     setEditing(field === editing ? undefined : field);
-    setValue(field === "due" ? dueEditorValue(item.due_at) : "");
+    setValue(field === "due" ? dueEditorValue(item.due_at) : field === "category" ? item.category : "");
     setError("");
   }
 
   function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      if (editing === "due" && value !== dueEditorValue(item.due_at)) store.editDueDate(item.id, value, actor);
-      if (editing === "amount") store.recordMissingAmount(item.id, value, actor);
+      if (editing === "due" && value !== dueEditorValue(item.due_at))
+        trackEdit(item.id, () => store.editDueDate(item.id, value, actor), "Due date saved.");
+      if (editing === "amount")
+        trackEdit(item.id, () => store.recordMissingAmount(item.id, value, actor), "Amount recorded. Review and confirm the item.");
+      if (editing === "category")
+        trackEdit(item.id, () => store.editItemCategory(item.id, value, actor), "Category saved.");
       setEditing(undefined);
-      notify(editing === "amount" ? "Amount recorded. Review and confirm the item." : "Due date saved.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The change could not be saved.");
     }
@@ -94,6 +100,11 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
       {flash && <p className="owner-flash" role="status" key={flash.expires}>{nameOf(flash.from)} → {nameOf(flash.to)}</p>}
       <h3>{summary.text}</h3>
       {item.route_reason && <p className="route-reason">{item.route_reason}</p>}
+      {learned && <div className="memory-feedback">
+        <span role="status">Learned: {learnedRuleSummary(learned, store.state.profiles)}</span>
+        <button type="button" aria-label={`Forget ${learned.pattern_key}`}
+          onClick={() => act(() => store.forgetLearnedRule(learned.id, actor), "Learned rule forgotten.")}>Forget</button>
+      </div>}
       {summary.failed && <div className="translation-note">
         <span>Translation unavailable. Original text shown.</span>
         <button type="button" className="button compact" onClick={summary.retry}>Retry translation</button>
@@ -136,6 +147,8 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
             <button type="button" className="button compact" aria-expanded={editing === "due"} onClick={() => startEdit("due")}>
               <CalendarClock size={15} aria-hidden />Edit due date
             </button>
+            <button type="button" className="button compact quiet" aria-expanded={editing === "category"}
+              onClick={() => startEdit("category")}>Edit category</button>
             <button type="button" className="button compact" onClick={() =>
               act(() => store.carryItemToTomorrow(item.id, actor), "Moved to tomorrow.")}>
               <ArrowRight size={15} aria-hidden /> <span className="sr-only">→ </span>Tomorrow
@@ -155,13 +168,19 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
       {active && editing && <form className="inline-edit card-edit" onSubmit={saveEdit} aria-describedby={error ? errorId : undefined}>
         {editing === "due" ? <label>Due date and time (IST)
           <input type="datetime-local" value={value} onChange={(event) => { setValue(event.target.value); setError(""); }} />
+        </label> : editing === "category" ? <label>Category
+          <select value={value} onChange={(event) => { setValue(event.target.value); setError(""); }}>
+            {Object.entries(categoryLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </label> : <label>{item.money_type_hint === "price_cap" ? "Price cap (₹)" : "Amount (₹)"}
           <input inputMode="decimal" value={value} required onChange={(event) => { setValue(event.target.value); setError(""); }} />
         </label>}
         <div className="inline-edit-actions">
           {editing === "due" && value && <button className="button compact quiet" type="button" onClick={() => setValue("")}>Clear date</button>}
           <button className="button compact" type="button" onClick={() => setEditing(undefined)}>Close editor</button>
-          <button className="button compact primary" type="submit">{editing === "due" ? "Save due date" : "Save amount"}</button>
+          <button className="button compact primary" type="submit">
+            {editing === "due" ? "Save due date" : editing === "category" ? "Save category" : "Save amount"}
+          </button>
         </div>
         {error && <p className="input-error" role="alert" id={errorId}>{error}</p>}
       </form>}

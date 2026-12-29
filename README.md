@@ -38,6 +38,12 @@ Separate transliteration and language-detection calls were left out of the routi
 3. Today, My Inbox, and Money share browser-local state. Changes are recorded in an audit trail. Notice candidates enter the board after review.
 4. Bulbul audio is requested after cards appear. Mayura translates on demand. The app labels cached sample results and fallback briefs.
 
+### Adaptive Household Memory
+
+- Pucca logs explicit confirmations and corrections in this browser. First-pass fit measures reviewed fields in the latest 200 feedback events.
+- Corrections can change future routing for matching tasks. Explicit names and money or health confirmation checks still apply. Forget a rule or clear memory under **Rules**.
+- Extraction sends up to eight sanitized preferences to Sarvam 105B as request context. The model is not fine-tuned, and no feedback log or amounts are sent as learning context.
+
 ## Honesty and safety disclosures
 
 - OpenAI Codex assisted with scaffolding, implementation, tests, and documentation.

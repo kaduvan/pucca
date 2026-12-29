@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { extractPatternKey } from "./learning";
 import type { ActiveItem, ModelUpdate, ValidatedUpdate } from "./sarvam/contracts";
 import {
   amountSchema, categorySchema, confidenceSchema, defaultOwnershipRules, moneyTypeSchema, sourceSchema,
   timestampSchema, visibilitySchema,
-  type Item, type MoneyEntry, type OwnershipRules, type Profile,
+  type Item, type LearnedPreference, type MoneyEntry, type OwnershipRules, type Profile,
+  profileIdSchema,
 } from "./types";
 
 export const MEDICINE_SAFETY_NOTE = "Reminder/refill only — no medical advice";
@@ -15,6 +17,7 @@ export const candidateSchema = z.object({
   source: sourceSchema,
   confidence: confidenceSchema.optional(),
   owner_hint: z.string().trim().min(1).optional(),
+  suggested_owner_profile_id: profileIdSchema.optional(),
   due_at: timestampSchema.optional(),
   remind_at: timestampSchema.optional(),
   raw_span: z.string().trim().min(1).optional(),
@@ -90,7 +93,8 @@ function ownerName(profile: Profile) {
 }
 
 function resolveOwner(
-  profiles: readonly Profile[], text: string, domain: Domain | undefined, rules: OwnershipRules, hint?: string,
+  profiles: readonly Profile[], text: string, domain: Domain | undefined, rules: OwnershipRules,
+  learned?: LearnedPreference, hint?: string, suggestion?: string,
 ): { owner?: Profile; reason: string; ambiguous?: boolean } {
   const mentioned = profiles.filter((profile) => mentionsProfile(text, profile));
   if (mentioned.length === 1) return { owner: mentioned[0], reason: `Override: "${ownerName(mentioned[0])}" mentioned` };
@@ -106,22 +110,29 @@ function resolveOwner(
     return matches.length === 1 ? { owner: matches[0], reason: `Override: "${ownerName(matches[0])}" specified` } :
       { reason: "Override: no matching owner", ambiguous: matches.length > 1 };
   }
-  if (!domain) return { reason: "Rule: no matching ownership category" };
-  const owner = eligible.find((profile) => profile.id === rules[domain]);
-  return { owner, reason: owner ? `Rule: ${domain} -> ${ownerName(owner)}` : `Rule: ${domain} has no available owner` };
+  const memoryOwner = eligible.find((profile) => profile.id === learned?.preferred_owner);
+  if (memoryOwner && learned) return { owner: memoryOwner, reason: `Learned: ${learned.pattern_key} → ${ownerName(memoryOwner)} (from your correction)` };
+  const owner = eligible.find((profile) => domain && profile.id === rules[domain]);
+  if (owner) return { owner, reason: `Rule: ${domain} -> ${ownerName(owner)}` };
+  const suggested = eligible.find((profile) => profile.id === suggestion);
+  if (suggested) return { owner: suggested, reason: `Suggested: ${ownerName(suggested)}` };
+  return { reason: domain ? `Rule: ${domain} has no available owner` : "Rule: no matching ownership category" };
 }
 
 export function routeCandidate(
   input: Candidate,
   profiles: readonly Profile[],
-  context: { id: string; householdId: string; nowIst: string; ownership_rules?: OwnershipRules },
+  context: { id: string; householdId: string; nowIst: string; ownership_rules?: OwnershipRules; learned_rules?: readonly LearnedPreference[] },
 ): { item: Item; moneyEntry?: MoneyEntry } {
   const candidate = candidateSchema.parse(input);
   timestampSchema.parse(context.nowIst);
   const text = [candidate.raw_span, candidate.title, candidate.details].filter(Boolean).join(" ");
   const normalized = normalize(text);
   const matched = domains.filter((rule) => rule.pattern.test(normalized));
-  const category = candidate.category ?? matched[0]?.category;
+  const originalCategory = candidate.category ?? matched[0]?.category;
+  const pattern = extractPatternKey(candidate);
+  const learned = context.learned_rules?.find((entry) => entry.pattern_key === pattern);
+  const category = learned?.preferred_category ?? originalCategory;
   if (!category) throw new Error("Item category is missing and could not be inferred.");
 
   const rule = matched.find((entry) => entry.category === category) ??
@@ -129,14 +140,22 @@ export function routeCandidate(
   const isMedical = matched.some((entry) => entry.domain === "health");
   const { owner, reason, ambiguous } = resolveOwner(
     profiles.filter((profile) => profile.household_id === context.householdId),
-    candidate.raw_span ?? text, rule?.domain, context.ownership_rules ?? defaultOwnershipRules, candidate.owner_hint,
+    candidate.raw_span ?? text, rule?.domain, context.ownership_rules ?? defaultOwnershipRules,
+    learned, candidate.owner_hint, candidate.suggested_owner_profile_id,
   );
-  const sensitive = category === "money_bills" || category === "school_health" || isMedical;
   const amount = parseIndianAmount(candidate.amount);
   const hasSpendingCap = /\b(?:price cap|spending (?:cap|limit|ceiling)|budget cap|mela kudukaadha|se zyada mat dena)\b/.test(normalized);
   const inferredMoneyType = moneyTypeKeywords.find(([, pattern]) => pattern.test(normalized))?.[0];
-  const moneyType = hasSpendingCap ? "price_cap" : candidate.money_type ??
-    (category === "money_bills" ? inferredMoneyType ?? "due" : undefined);
+  const preferredType = amount !== undefined && !hasSpendingCap && !inferredMoneyType && candidate.money_type !== "price_cap"
+    ? learned?.preferred_money_type : undefined;
+  const moneyType = hasSpendingCap ? "price_cap" : preferredType ?? candidate.money_type ??
+    (category === "money_bills" || originalCategory === "money_bills" ? inferredMoneyType ?? "due" : undefined);
+  const sensitive = category === "money_bills" || category === "school_health" ||
+    originalCategory === "money_bills" || originalCategory === "school_health" || isMedical ||
+    Boolean(moneyType) || matched.some(({ domain }) => domain === "school" || domain === "money");
+  const routeReason = learned && !reason.startsWith("Learned:") &&
+    (category !== originalCategory || (preferredType && preferredType !== candidate.money_type))
+    ? `${reason} · Learned: ${learned.pattern_key} (classification)` : reason;
 
   const reasons: string[] = [];
   const explanation: string[] = [];
@@ -154,7 +173,8 @@ export function routeCandidate(
   const confirmation = [...explanation, ...reasons.slice(explanation.length)].join("; ");
 
   let visibility: Item["visibility"] = candidate.visibility ?? "household";
-  if (category === "money_bills" && moneyType && privateMoneyTypes.has(moneyType)) {
+  if ((category === "money_bills" || originalCategory === "money_bills") &&
+    [moneyType, candidate.money_type].some((type) => type !== undefined && privateMoneyTypes.has(type))) {
     visibility = candidate.visibility ?? "money_admin";
   }
   if (isMedical && visibility === "money_admin") visibility = "assigned_only";
@@ -175,7 +195,7 @@ export function routeCandidate(
     visibility,
     confidence: candidate.confidence,
     needs_confirmation_reason: reasons.length ? reasons.join(". ") : undefined,
-    route_reason: confirmation ? `${reason} | Confirm: ${confirmation}` : reason,
+    route_reason: confirmation ? `${routeReason} | Confirm: ${confirmation}` : routeReason,
     money_type_hint: amount === undefined ? moneyType : undefined,
     safety_note: isMedical ? MEDICINE_SAFETY_NOTE : undefined,
     created_at: context.nowIst,
@@ -210,14 +230,18 @@ export function routeItemUpdate(
   if (action.new_due_iso && action.new_due_iso !== target.due_at) {
     patch.due_at = timestampSchema.parse(action.new_due_iso);
   }
-  if (action.new_amount !== undefined) {
-    const amount = parseIndianAmount(action.new_amount);
-    const type = target.money_type ?? (target.category === "money_bills" ? "due" : undefined);
+  if (action.new_category && action.new_category !== target.category) patch.category = action.new_category;
+  const category = patch.category ?? target.category;
+  if (action.new_amount !== undefined || action.new_money_type) {
+    if (action.new_money_type && target.money_type === "settled") throw new Error("Settled payments can’t change type.");
+    const amount = parseIndianAmount(action.new_amount ?? target.amount);
+    const type = action.new_money_type ?? target.money_type ?? (category === "money_bills" ? "due" : undefined);
     if (amount === undefined || !type) throw new Error("Update has no valid amount or money type.");
-    if (amount !== target.amount) money = { amount, type };
+    if (amount !== target.amount || type !== target.money_type) money = { amount, type };
   }
   if (action.new_status && action.new_status !== target.status) {
-    const sensitive = target.category === "money_bills" || target.category === "school_health";
+    const sensitive = category === "money_bills" || category === "school_health" ||
+      target.category === "money_bills" || target.category === "school_health";
     if (action.new_status === "confirmed" && sensitive && !ownerId) throw new Error("Confirmation requires an owner.");
     if (action.new_status === "confirmed" && target.category === "money_bills" &&
       (money?.amount ?? target.amount) === null) throw new Error("Payment confirmation requires an amount.");

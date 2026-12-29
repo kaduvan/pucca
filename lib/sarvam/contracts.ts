@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { noticeTextLimit } from "../notice-contract";
 import {
-  amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, ownershipRulesSchema, profileIdSchema, statusSchema,
+  amountSchema, categorySchema, confidenceSchema, learnedPreferenceSchema, moneyTypeSchema, ownershipRulesSchema, profileIdSchema, statusSchema,
   timestampSchema, type Item, type MoneyEntry,
 } from "../types";
 
@@ -44,6 +44,7 @@ export const extractInputSchema = z.strictObject({
   source: z.enum(["text", "voice", "sample", "notice"]).optional(),
   active_profile_id: profileIdSchema.nullable(),
   ownership_rules: ownershipRulesSchema.optional(),
+  learned_rules: z.array(learnedPreferenceSchema).max(8).optional(),
   brief_language: briefLanguageSchema,
   active_items: z.array(activeItemSchema).max(maxActiveItems).refine((items) =>
     new Set(items.map((item) => item.id)).size === items.length, "Item IDs must be unique"),
@@ -71,12 +72,15 @@ const updateSchema = z.strictObject({
   type: z.literal("update_item"),
   target_item_id: z.string().min(1).max(100),
   new_owner_profile_id: profileIdSchema.optional(),
+  new_category: categorySchema.optional(),
+  new_money_type: moneyTypeSchema.exclude(["settled"]).optional(),
   new_status: z.enum(["confirmed", "done", "cancelled", "needs_confirmation"]).optional(),
   new_amount: amountSchema.optional(),
   new_due_iso: istTimestamp.optional(),
   carry_forward: z.literal(true).optional(),
   note: z.string().trim().min(1).max(300),
 }).refine((action) => action.carry_forward || action.new_owner_profile_id !== undefined || action.new_status !== undefined ||
+  action.new_category !== undefined || action.new_money_type !== undefined ||
   action.new_amount !== undefined || action.new_due_iso !== undefined, "Supply an update field")
   .refine((action) => !action.carry_forward || (!action.new_due_iso && !action.new_status), "Carry forward sets its own due date and status");
 
@@ -94,7 +98,7 @@ export type ModelUpdate = z.infer<typeof updateSchema>;
 export type ValidatedUpdate = {
   type: "update_item";
   target: ActiveItem;
-  patch: Partial<Pick<Item, "owner_id" | "status" | "due_at" | "needs_confirmation_reason" | "route_reason">>;
+  patch: Partial<Pick<Item, "owner_id" | "category" | "status" | "due_at" | "needs_confirmation_reason" | "route_reason">>;
   money?: Pick<MoneyEntry, "amount" | "type">;
   carry_forward?: true;
   note: string;

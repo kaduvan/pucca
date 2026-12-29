@@ -1,5 +1,7 @@
 "use client";
 
+import { selectLearnedContextForText } from "@/lib/learning";
+
 import { useEffect, useRef, useState } from "react";
 import { audioPlayer, type SpeechClip, type SpeechTelemetry } from "@/lib/audio-player";
 import { fetchSampleAudio, sampleFallbackAllowed } from "@/lib/sample-audio";
@@ -107,6 +109,7 @@ export function useJudgeSample(
       const request: ExtractInput = {
         text: transcript, source: "sample", active_profile_id: null,
         ownership_rules: state.household.ownership_rules,
+        learned_rules: selectLearnedContextForText(state.learned_rules, transcript),
         brief_language: sample.language, active_items: [], request_id: id,
       };
       let result: ExtractResult;

@@ -105,6 +105,7 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
       title: action.clean_text,
       raw_span: action.raw_span,
       category: action.category,
+      suggested_owner_profile_id: action.suggested_owner_profile_id ?? undefined,
       source: input.source ?? "text",
       confidence: action.confidence,
       amount: action.amount ?? undefined,
@@ -116,6 +117,7 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
     }, profiles, {
       id: `${input.request_id}:${index}`, householdId: household.id, nowIst,
       ownership_rules: input.ownership_rules ?? household.ownership_rules,
+      learned_rules: input.learned_rules,
     }) };
   });
   return { ...result, actions };

@@ -1,5 +1,7 @@
 "use client";
 
+import { selectLearnedContextForText } from "@/lib/learning";
+
 import { FileUp, ScanLine } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { prepareNoticeImage } from "@/lib/image-prep";
@@ -96,6 +98,7 @@ export default function NoticeIntake({ close, language, onAdded }: {
       request_id: id, text: text.trim(), source: "notice",
       active_profile_id: profile.success ? profile.data : null, brief_language: language,
       ownership_rules: store.state.household.ownership_rules,
+      learned_rules: selectLearnedContextForText(store.state.learned_rules, text),
       active_items: visibleItems.filter((item) => item.status !== "cancelled").slice(-maxActiveItems)
         .map((item) => snapshotItem(item, store.state.moneyEntries)),
     };

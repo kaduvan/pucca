@@ -36,6 +36,8 @@ export function createEmptyDemoState(): DemoState {
     items: [],
     moneyEntries: [],
     eventLog: [],
+    feedback_log: [],
+    learned_rules: [],
   };
 }
 

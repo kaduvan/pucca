@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type BriefInput, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
 import { resolveRelativeDay } from "@/lib/time";
+import { selectLearnedContextForText } from "@/lib/learning";
 import { briefTranslationTarget } from "@/lib/translation";
 import { Modal, profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
@@ -163,7 +164,7 @@ function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cach
 }
 
 export default function TodayScreen() {
-  const { store, activeProfile, visibleItems, actor, briefLanguage, selectProfile } = useWorkspace();
+  const { store, activeProfile, visibleItems, actor, briefLanguage, selectProfile, trackEdit } = useWorkspace();
   const judge = useJudgeProgress(store.subscribe, store.getSnapshot);
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
@@ -221,6 +222,7 @@ export default function TodayScreen() {
       source,
       active_profile_id: profile.success ? profile.data : null,
       ownership_rules: store.state.household.ownership_rules,
+      learned_rules: selectLearnedContextForText(store.state.learned_rules, text),
       brief_language: languageIds[briefLanguage],
       active_items: visibleItems.filter((item) => item.status !== "cancelled")
         .slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries)),
@@ -252,7 +254,11 @@ export default function TodayScreen() {
       if (controller.signal.aborted || inFlight.current !== controller) return false;
       if (result.request_id !== requestId) throw new Error("Received a reply for another dump. Try again.");
       if (result.intent === "actions") {
-        const changed = store.applyExtraction(result, actor, activeProfile?.id);
+        const correction = result.actions.findLast((action) =>
+          action.type === "update_item" && (action.patch.owner_id || action.patch.category || action.money));
+        const apply = () => store.applyExtraction(result, actor, activeProfile?.id);
+        const changed = correction?.type === "update_item"
+          ? trackEdit(correction.target.id, apply, "Item updated.") : apply();
         setHighlighted(changed);
         if (source === "voice" && result.actions.some((action) =>
           action.type === "update_item" && action.patch.status === "done" && changed.includes(action.target.id))) judge.closeStep();
