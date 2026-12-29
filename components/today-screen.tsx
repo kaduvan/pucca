@@ -5,10 +5,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type BriefInput, type ExtractInput, type ExtractResult } from "@/lib/sarvam/contracts";
 import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
 import { resolveRelativeDay } from "@/lib/time";
+import { briefTranslationTarget } from "@/lib/translation";
 import { Modal, profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
 import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
 import SpeechPlayback from "./speech-playback";
+import LocalizedBrief from "./localized-brief";
 import NoticeIntake from "./notice-intake";
 import { useJudgeSample } from "@/hooks/useJudgeSample";
 import { samples, type DemoSample } from "@/lib/samples";
@@ -44,11 +46,12 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
     { name: "Tomorrow", count: dueTomorrow.length, Icon: ArrowUpRight },
   ];
   const compact = (items: typeof visibleItems) => items.slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries));
+  const target = briefTranslationTarget(activeProfile?.id, briefLanguage);
   const body: BriefInput = {
-    brief_language: languageIds[briefLanguage],
+    brief_language: target ? "english" : languageIds[briefLanguage],
     done: compact(done), pending: compact(pending), unconfirmed: compact(unconfirmed), tomorrow: compact(dueTomorrow),
   };
-  const fingerprint = JSON.stringify([activeProfile?.id, body]);
+  const fingerprint = JSON.stringify([activeProfile?.id, body, target]);
   const currentBrief = cached ?? (brief?.fingerprint === fingerprint ? brief.clip : undefined);
 
   async function playBrief() {
@@ -86,7 +89,7 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
     <aside className="evening-brief" aria-labelledby="brief-title">
       <div className="brief-heading">
         <span className="brief-icon"><AudioLines size={20} aria-hidden /></span>
-        <div><h2 id="brief-title">Evening Brief</h2><p>{briefLanguage} · IST</p></div>
+        <div><h2 id="brief-title">Evening Brief</h2><p>{target === "ta-IN" ? "தமிழ்" : target === "hi-IN" ? "हिन्दी" : briefLanguage} · IST</p></div>
       </div>
       <dl className="brief-stats">
         {counts.map(({ name, count, Icon }) => (
@@ -99,8 +102,7 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
       {error && <p className="brief-reply" role="alert">{error}</p>}
       {currentBrief && <div className="brief-reply">
         {cached && <strong>Cached sample brief</strong>}
-        <p role="status">{currentBrief.text}</p>
-        <SpeechPlayback clip={currentBrief} kind="Brief" disabled={voice.disabled} />
+        <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} />
       </div>}
       <VoiceRecorder compact {...voice} />
     </aside>

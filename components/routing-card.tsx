@@ -3,9 +3,12 @@
 import { AlertCircle, CalendarClock, Check, CheckCheck, Clock3, History, MessageSquare, UserRound, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { dueEditorValue } from "@/lib/manual-edits";
+import { useTranslationText } from "@/hooks/useTranslationText";
+import { briefTranslationTarget } from "@/lib/translation";
 import { formatIstShort, isOverdue } from "@/lib/time";
 import type { Item, MoneyEntry } from "@/lib/types";
 import { profileName, useWorkspace } from "./pucca-shell";
+import DraftMessage, { externalContact } from "./draft-message";
 
 export const categoryLabels: Record<Item["category"], string> = {
   food_home: "Food & home", money_bills: "Money & bills", people_services: "People & services", school_health: "School & health",
@@ -46,12 +49,16 @@ export function StatusChip({ item }: { item: Item }) {
 }
 
 export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
-  const { store, actor, history, notify, act, changeItem } = useWorkspace();
+  const { store, actor, history, notify, act, changeItem, activeProfile, briefLanguage } = useWorkspace();
+  const [draftOpen, setDraftOpen] = useState(false);
   const [editing, setEditing] = useState<"due" | "amount">();
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const errorId = useId();
   const active = item.status !== "done" && item.status !== "cancelled";
+  const summary = useTranslationText(item.title, "auto",
+    active ? briefTranslationTarget(activeProfile?.id, briefLanguage) : undefined);
+  const contact = externalContact(item, store.state.people);
   const review = item.status === "needs_confirmation";
   const entries = store.state.moneyEntries.filter((entry) => entry.item_id === item.id);
   const missingAmount = review && !entries.length &&
@@ -82,7 +89,11 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
         <OwnerBadge id={item.owner_id} />
         <StatusChip item={item} />
       </div>
-      <h3>{item.title}</h3>
+      <h3>{summary.text}</h3>
+      {summary.failed && <div className="translation-note">
+        <span>Translation unavailable. Original text shown.</span>
+        <button type="button" className="button compact" onClick={summary.retry}>Retry translation</button>
+      </div>}
       {item.details && <p className="card-detail">{item.details}</p>}
       <div className="card-meta">
         <span className="tag">{categoryLabels[item.category]}</span>
@@ -121,14 +132,15 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
             {missingAmount && <button type="button" className="button compact" aria-expanded={editing === "amount"} onClick={() => startEdit("amount")}>
               {item.money_type_hint === "price_cap" ? "Enter price cap" : "Enter amount"}
             </button>}
-            <button type="button" className="button compact quiet" onClick={() => notify("Message drafts are a placeholder in this demo.")}>
+            {contact && <button type="button" className="button compact quiet" onClick={() => setDraftOpen(true)}>
               <MessageSquare size={14} aria-hidden />Draft Msg
-            </button>
+            </button>}
           </>
         )}
         <button type="button" className="button compact quiet" onClick={() => history(item)}><History size={15} aria-hidden />History</button>
         {active && <button type="button" className="button compact quiet cancel-action" onClick={() => changeItem(item, "status", "cancelled")}>Cancel</button>}
       </div>
+      {draftOpen && contact && <DraftMessage item={item} person={contact} close={() => setDraftOpen(false)} />}
       {active && editing && <form className="inline-edit card-edit" onSubmit={saveEdit} aria-describedby={error ? errorId : undefined}>
         {editing === "due" ? <label>Due date and time (IST)
           <input type="datetime-local" value={value} onChange={(event) => { setValue(event.target.value); setError(""); }} />

@@ -39,8 +39,8 @@ Paste verified details from official Sarvam documentation into each section befo
 
 ## `mayura:v1`
 
-- Official documentation and API URL — TODO
-- HTTP method and authentication headers — TODO
-- Request payload and required fields — TODO
-- Audio and image limits (formats, size, duration, dimensions, or verified N/A) — TODO
-- Success and error response shapes — TODO
+- Verified 29 Dec 2026 against the [Translate Text reference](https://docs.sarvam.ai/api-reference/text/translate-text) and [Mayura model guide](https://docs.sarvam.ai/api/api-guides-tutorials/models/mayura).
+- Send `POST https://api.sarvam.ai/translate` with `api-subscription-key` and `Content-Type: application/json`.
+- Required JSON fields are `input`, `source_language_code`, and `target_language_code`. Pucca sets `model: "mayura:v1"` and `mode: "classic-colloquial"`. The other Mayura modes are `formal`, `modern-colloquial`, and `code-mixed`.
+- The input limit is 1,000 characters. Language codes are `bn-IN`, `en-IN`, `gu-IN`, `hi-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, and `te-IN`; `auto` is allowed for the source only. Audio and images are N/A.
+- The JSON response includes `translated_text`, `source_language_code`, and `request_id`. Sarvam errors use an `error` object. Pucca surfaces its own errors and returns `UNSUPPORTED_LANG` for unsupported codes or reported language pairs.
