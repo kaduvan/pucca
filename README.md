@@ -37,6 +37,7 @@ Separate transliteration and language-detection calls were left out of the routi
 2. The server validates the input and the model’s proposed actions. Deterministic household rules resolve ownership and flag ambiguous actions for confirmation.
 3. Today, My Inbox, and Money share browser-local state. Changes are recorded in an audit trail. Notice candidates enter the board after review.
 4. Bulbul audio is requested after cards appear. Mayura translates on demand. The app labels cached sample results and fallback briefs.
+5. If live extraction cannot interpret a typed or spoken request, Pucca can suggest draft tasks using household rules. Check owners and details before confirming. Draft payment amounts stay out of the ledger until entered.
 
 ### Adaptive Household Memory
 

@@ -122,14 +122,14 @@ function resolveOwner(
 export function routeCandidate(
   input: Candidate,
   profiles: readonly Profile[],
-  context: { id: string; householdId: string; nowIst: string; ownership_rules?: OwnershipRules; learned_rules?: readonly LearnedPreference[] },
+  context: { id: string; householdId: string; nowIst: string; ownership_rules?: OwnershipRules; learned_rules?: readonly LearnedPreference[]; fallback_category?: Category },
 ): { item: Item; moneyEntry?: MoneyEntry } {
   const candidate = candidateSchema.parse(input);
   timestampSchema.parse(context.nowIst);
   const text = [candidate.raw_span, candidate.title, candidate.details].filter(Boolean).join(" ");
   const normalized = normalize(text);
   const matched = domains.filter((rule) => rule.pattern.test(normalized));
-  const originalCategory = candidate.category ?? matched[0]?.category;
+  const originalCategory = candidate.category ?? matched[0]?.category ?? context.fallback_category;
   const pattern = extractPatternKey(candidate);
   const learned = context.learned_rules?.find((entry) => entry.pattern_key === pattern);
   const category = learned?.preferred_category ?? originalCategory;

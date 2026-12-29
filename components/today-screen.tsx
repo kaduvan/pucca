@@ -185,7 +185,9 @@ export default function TodayScreen() {
   const [busy, setBusy] = useState(false);
   const [voiceOwner, setVoiceOwner] = useState<"dump" | "brief">();
   const voiceLock = useRef<"dump" | "brief" | undefined>(undefined);
-  const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "clarify_question"> & { clip: SpeechClip; elapsed?: number }>();
+  const [reply, setReply] = useState<Pick<ExtractResult, "intent" | "clarify_question"> & {
+    clip: SpeechClip; elapsed?: number; mode?: ExtractResult["metadata"]["mode"];
+  }>();
   const [highlighted, setHighlighted] = useState<string[]>([]);
   const [sampleToReplace, setSampleToReplace] = useState<DemoSample>();
   const [transcribeSamples, setTranscribeSamples] = useState(false);
@@ -293,6 +295,7 @@ export default function TodayScreen() {
       const result = await response.json() as ExtractResult;
       if (controller.signal.aborted || inFlight.current !== controller) return false;
       if (result.request_id !== requestId) throw new Error("Received a reply for another dump. Try again.");
+      if (result.metadata.mode === "suggested") audioPlayer.cancel(requestId);
       if (result.intent === "actions") {
         const correction = result.actions.findLast((action) =>
           action.type === "update_item" && (action.patch.owner_id || action.patch.category || action.money));
@@ -309,6 +312,7 @@ export default function TodayScreen() {
       setReply({
         intent: result.intent, clip: { id: result.request_id, text: result.spoken_reply, language: body.brief_language },
         clarify_question: result.clarify_question,
+        mode: result.metadata.mode,
         elapsed: new URLSearchParams(window.location.search).get("debug") === "1" ? result.metadata.extract_ms : undefined,
       });
       previousRequest.current = null;
@@ -450,6 +454,7 @@ export default function TodayScreen() {
                     ? activeProfile ? "Visible to " + profileName(activeProfile) : "All household tasks saved in this browser."
                     : "Tasks from this submission. Review who owns each one."}</p>
                   {demoReview && demoBadge}
+                  {!showSaved && reply?.mode === "suggested" && <span className="tag">Suggested by household rules</span>}
                 </div>
                 <span className="count-label">{reviewed.length} {reviewed.length === 1 ? "task" : "tasks"}</span>
               </div>
@@ -491,7 +496,7 @@ export default function TodayScreen() {
             <p>{reply.clip.text}</p>
             {reply.clarify_question && reply.clarify_question !== reply.clip.text && <p>{reply.clarify_question}</p>}
             {reply.elapsed !== undefined && <small>Extraction · {reply.elapsed} ms</small>}
-            <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />
+            {reply.mode !== "suggested" && <SpeechPlayback clip={reply.clip} kind="Reply" disabled={Boolean(voiceOwner)} />}
           </div>}
 
           {run && (view === "demo" || demoReview) && (

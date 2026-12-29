@@ -7,11 +7,12 @@ import { noticeWeekdayDue } from "../notice-date";
 import { completeChat, requireSarvamKey, SarvamError } from "./client";
 import { extractionSchema, type ExtractInput, type ExtractResult } from "./contracts";
 import { extractionMessages, medicalReminderOnly, repairInstruction } from "./prompts";
+import { suggestHouseholdActions } from "./suggest";
 
 const { household, profiles } = createEmptyDemoState();
 const outputSchema = z.toJSONSchema(extractionSchema);
 delete outputSchema.$schema;
-const badModel = () => new SarvamError("BAD_MODEL_JSON", 502, "Sarvam could not produce valid household actions. Try rephrasing.");
+const badModel = () => new SarvamError("BAD_MODEL_JSON", 502, "Pucca couldn’t identify the tasks in that text.");
 
 function normalize(text: string) {
   return text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
@@ -124,7 +125,6 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
 }
 
 export async function extractHouseholdActions(input: ExtractInput): Promise<ExtractResult> {
-  const key = requireSarvamKey();
   const start = performance.now();
   if (isMedicalAdvice(input.text)) return {
     intent: "out_of_scope", actions: [], spoken_reply: medicalReminderOnly, clarify_question: null,
@@ -132,6 +132,18 @@ export async function extractHouseholdActions(input: ExtractInput): Promise<Extr
   };
 
   const nowIst = getNowIst();
+  const maySuggest = input.source !== "sample" && input.source !== "notice";
+  const suggest = (): ExtractResult => ({
+    ...suggestHouseholdActions(input, nowIst), request_id: input.request_id,
+    metadata: { extract_ms: Math.round(performance.now() - start), mode: "suggested" },
+  });
+  let key: string;
+  try {
+    key = requireSarvamKey();
+  } catch (error) {
+    if (maySuggest && error instanceof SarvamError) return suggest();
+    throw error;
+  }
   const messages = extractionMessages(input, profiles, nowIst);
   const signal = AbortSignal.timeout(15_000);
   let repair = repairInstruction;
@@ -145,8 +157,14 @@ export async function extractHouseholdActions(input: ExtractInput): Promise<Extr
       // The model describes proposed actions. Pucca is the source of truth for successful writes.
       return { ...result, request_id: input.request_id, metadata: { extract_ms: Math.round(performance.now() - start) } };
     } catch (error) {
-      if (error instanceof SarvamError && error.code !== "BAD_MODEL_JSON") throw error;
-      if (attempt === 1) throw badModel();
+      if (error instanceof SarvamError && error.code !== "BAD_MODEL_JSON") {
+        if (maySuggest && (error.status === 429 || error.status >= 500)) return suggest();
+        throw error;
+      }
+      if (attempt === 1) {
+        if (maySuggest) return suggest();
+        throw badModel();
+      }
       if (error instanceof ZodError) {
         const hints = error.issues.slice(0, 6).map((issue) => issue.path.join(".")).join(", ");
         repair = { ...repairInstruction, content: `${repairInstruction.content} Check these invalid or missing output fields: ${hints}.` };

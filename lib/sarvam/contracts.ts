@@ -111,7 +111,7 @@ export type ExtractAction =
 export type ExtractResult = Omit<z.infer<typeof extractionSchema>, "actions"> & {
   actions: ExtractAction[];
   request_id: string;
-  metadata: { extract_ms: number };
+  metadata: { extract_ms: number; mode?: "suggested" };
 };
 
 export const briefInputSchema = z.strictObject({

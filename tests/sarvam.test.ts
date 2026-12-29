@@ -53,7 +53,7 @@ test("validates input and returns a clean 500 when the server has no key", async
   const tooLong = await extract(request(input("x".repeat(1501))));
   assert.equal(tooLong.status, 400);
   assert.equal((await tooLong.json()).error.code, "INVALID_INPUT");
-  const result = await extract(request(input("Pay for groceries")));
+  const result = await extract(request({ ...input("Pay for groceries"), source: "notice" }));
   assert.equal(result.status, 500);
   assert.equal((await result.json()).error.code, "API_ERROR");
   assert.equal(fetch.mock.callCount(), 0);
@@ -170,7 +170,7 @@ test("gibberish clarifies, and a dosage question returns no actions without call
   assert.equal(mock.mock.callCount(), 1);
 });
 
-test("repairs bad JSON once and rejects hallucinated target or owner IDs", async (t) => {
+test("repairs bad JSON once and asks about an unclear edit without mutating an old task", async (t) => {
   setKey(t, "test-key");
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
@@ -180,20 +180,23 @@ test("repairs bad JSON once and rejects hallucinated target or owner IDs", async
     return provider(actions({ type: "update_item", target_item_id: "unknown-item", new_owner_profile_id: "stranger", note: "Move it" }));
   });
   const result = await extract(request(input("Reassign the electricity bill")));
-  assert.equal(result.status, 502);
-  assert.equal((await result.json()).error.code, "BAD_MODEL_JSON");
+  assert.equal(result.status, 200);
+  const reply: ExtractResult = await result.json();
+  assert.equal(reply.intent, "clarify");
+  assert.equal(reply.metadata.mode, "suggested");
+  assert.deepEqual(reply.actions, []);
   assert.equal(calls, 2);
 });
 
 test("maps rate limits and timeouts, and falls back to an Evening Brief template", async (t) => {
   setKey(t, "test-key");
   const mock = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
-  const limited = await extract(request(input("Pay the bill")));
+  const limited = await extract(request({ ...input("Pay the bill"), source: "notice" }));
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error.code, "RATE_LIMIT");
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms: number) => ms === 15_000 ? AbortSignal.abort() : timeout(ms));
-  const timedOut = await extract(request(input("Pay the electricity bill")));
+  const timedOut = await extract(request({ ...input("Pay the electricity bill"), source: "notice" }));
   assert.equal(timedOut.status, 504);
   assert.equal((await timedOut.json()).error.code, "TIMEOUT");
   const fallback = await brief(request({ brief_language: "english", done: [], pending: [], unconfirmed: [], tomorrow: [] }));
@@ -203,6 +206,36 @@ test("maps rate limits and timeouts, and falls back to an Evening Brief template
     source: "fallback",
   });
   assert.equal(mock.mock.callCount(), 1);
+});
+
+test("an unusable model reply suggests reviewable tasks using defaults without setup", async (t) => {
+  setKey(t, "test-key");
+  const mock = t.mock.method(globalThis, "fetch", async () => provider("not valid actions"));
+  const response = await extract(request(input("Buy groceries tomorrow. Call the plumber.")));
+  assert.equal(response.status, 200);
+  const reply: ExtractResult = await response.json();
+  assert.equal(reply.metadata.mode, "suggested");
+  assert.deepEqual(reply.actions.map((action) => action.type === "create_item" && [action.item.owner_id, action.item.status]), [
+    ["amma", "needs_confirmation"], ["appa", "needs_confirmation"],
+  ]);
+  assert.equal(mock.mock.callCount(), 2);
+});
+
+test("offline suggestions keep amounts out of the ledger and do not guess medical instructions", async (t) => {
+  setKey(t);
+  const response = await extract(request(input("Pay school fees ₹500. Give Paati two tablets.")));
+  assert.equal(response.status, 200);
+  const reply: ExtractResult = await response.json();
+  assert.equal(reply.metadata.mode, "suggested");
+  assert.equal(reply.actions.length, 1);
+  const [action] = reply.actions;
+  assert.equal(action.type, "create_item");
+  if (action.type === "create_item") {
+    assert.match(action.item.title, /₹500/);
+    assert.equal(action.item.visibility, "money_admin");
+    assert.equal(action.item.status, "needs_confirmation");
+    assert.equal(action.moneyEntry, undefined);
+  }
 });
 
 test("the brief endpoint returns speech-friendly model text", async (t) => {
