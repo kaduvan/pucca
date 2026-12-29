@@ -5,7 +5,7 @@ import { AudioLines, Play } from "lucide-react";
 import { audioPlayer, usePlayback, type SpeechClip } from "@/lib/audio-player";
 
 export default function SpeechPlayback({ clip, kind, disabled = false }: {
-  clip: SpeechClip; kind: "Reply" | "Brief"; disabled?: boolean;
+  clip: SpeechClip; kind: "Reply" | "Brief" | "Nudge"; disabled?: boolean;
 }) {
   const playback = usePlayback();
   const active = playback.id === clip.id;
@@ -32,7 +32,7 @@ export default function SpeechPlayback({ clip, kind, disabled = false }: {
         disabled={disabled || phase === "playing" || phase === "loading"} onClick={() => audioPlayer.play(clip)}>
         {phase === "playing" ? <AudioLines size={15} aria-hidden /> : <Play size={15} aria-hidden />}
         {needsTap ? `Tap to Play ${kind}` : phase === "loading" ? "Preparing voice…" :
-          phase === "playing" ? "Playing…" : phase === "error" ? "Retry voice" : kind === "Brief" ? "Play Evening Brief" : "Play Reply"}
+          phase === "playing" ? "Playing…" : phase === "error" ? "Retry voice" : kind === "Brief" ? "Play Evening Brief" : `Play ${kind}`}
       </button>
     </div>
   );

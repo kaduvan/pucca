@@ -180,9 +180,10 @@ export function routeCandidate(
     safety_note: isMedical ? MEDICINE_SAFETY_NOTE : undefined,
     created_at: context.nowIst,
   };
+  const person_name = candidate.related_person_name || (/\bmaid\b|कामवाली|வேலைக்கார/i.test(normalized) ? "Maid" : undefined);
   const moneyEntry = amount === undefined || !moneyType
     ? undefined
-    : { id: `${item.id}:money`, item_id: item.id, type: moneyType, amount };
+    : { id: `${item.id}:money`, item_id: item.id, type: moneyType, amount, person_name };
   return { item, moneyEntry };
 }
 
@@ -223,10 +224,10 @@ export function routeItemUpdate(
     patch.status = action.new_status;
     patch.needs_confirmation_reason = action.new_status === "needs_confirmation" ? action.note : undefined;
   }
-  if ((target.status === "done" || target.status === "cancelled") && (Object.keys(patch).length || money)) {
+  if ((target.status === "done" || target.status === "cancelled") && (Object.keys(patch).length || money || action.carry_forward)) {
     throw new Error("This item is already closed.");
   }
-  return { type: "update_item", target, patch, money, note: action.note };
+  return { type: "update_item", target, patch, money, note: action.note, carry_forward: action.carry_forward };
 }
 
 export function canProfileViewItem(profile: Profile, item: Item): boolean {

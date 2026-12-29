@@ -3,7 +3,7 @@
 import { CalendarClock, CircleCheck, History, IndianRupee, Landmark, PenLine, Receipt, Shield, Wallet } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { dueEditorValue } from "@/lib/manual-edits";
-import { computeMoneySummary } from "@/lib/money";
+import { computeMoneySummary, computeSalaryNet } from "@/lib/money";
 import { formatIstAudit, formatIstShort } from "@/lib/time";
 import type { Item, MoneyEntry } from "@/lib/types";
 import { profileName, useWorkspace } from "./pucca-shell";
@@ -109,7 +109,7 @@ function LedgerEntry({ entry, item }: { entry: MoneyEntry; item: Item }) {
 }
 
 export default function MoneyScreen() {
-  const { store, activeProfile, visibleItems } = useWorkspace();
+  const { store, activeProfile, visibleItems, actor, act } = useWorkspace();
   const [person, setPerson] = useState("all");
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
@@ -121,6 +121,32 @@ export default function MoneyScreen() {
   const sum = (kind: MoneyEntry["type"]) => entries.reduce((total, entry) =>
     entry.type === kind && itemById.get(entry.item_id)?.status !== "cancelled" ? total + Math.round(entry.amount * 100) : total, 0) / 100;
   const totals: Record<Group, number> = { paid: totalPaid, due: totalDue, limits: sum("price_cap"), udhaar: sum("udhaar") };
+  const activeEntries = entries.filter((entry) => itemById.get(entry.item_id)?.status !== "cancelled").map((entry) => {
+    const item = itemById.get(entry.item_id);
+    const inferred = item?.related_person_name || (/\bmaid\b/i.test(item?.title ?? "") ? "Maid" : undefined);
+    return entry.person_name ? entry : { ...entry, person_name: inferred };
+  });
+  const maid = computeSalaryNet(activeEntries, "Maid");
+  const canAddSalary = person === "all" && (!activeProfile || activeProfile.role === "admin" ||
+    activeProfile.id === store.state.household.ownership_rules.money);
+
+  function addSalaryExample() {
+    act(() => {
+      const latest = store.getSnapshot();
+      const existing = latest.moneyEntries.filter((entry) => {
+        const item = latest.items.find((current) => current.id === entry.item_id);
+        return item && item.status !== "cancelled" &&
+          (entry.person_name?.trim().toLowerCase() === "maid" || /\bmaid\b/i.test(item.title));
+      });
+      if (existing.some((entry) => entry.type === "salary")) return;
+      if (!existing.some((entry) => entry.type === "advance" && !entry.settled_at)) {
+        store.createItem({ title: "Maid salary advance (monthly example)", source: "sample",
+          category: "money_bills", money_type: "advance", amount: 2000, related_person_name: "Maid" }, actor);
+      }
+      store.createItem({ title: "Maid monthly salary (example)", source: "sample",
+        category: "money_bills", money_type: "salary", amount: 6000, related_person_name: "Maid" }, actor);
+    });
+  }
 
   const rows = entries.flatMap((entry) => {
     const item = itemById.get(entry.item_id);
@@ -143,6 +169,18 @@ export default function MoneyScreen() {
           <h2>{label}</h2><strong>{formatMoney(totals[id])}</strong><p>{note}</p>
         </article>)}
       </section>
+      {(canAddSalary || maid.salary > 0 || maid.advances > 0) && <section className="salary-example" aria-label="Maid salary">
+        <div><h2>Maid salary</h2><span className="tag">Monthly</span></div>
+        {maid.salary > 0 ? <p>
+          {formatMoney(maid.salary)} salary − {formatMoney(maid.advances)} advance = <strong>
+            {maid.overpaid > 0 ? `${formatMoney(maid.overpaid)} over-paid / carry to next month` :
+              `${formatMoney(maid.netPayable)} net payable`}
+          </strong>
+        </p> : canAddSalary ? <button className="button compact" type="button" onClick={addSalaryExample}>
+          Add Monthly Salary (e.g., ₹6,000)
+        </button> : <p>{formatMoney(maid.advances)} recorded advance. Salary amount pending.</p>}
+        {canAddSalary && !maid.salary && !maid.advances && <p className="notice-help">Includes a ₹2,000 example advance.</p>}
+      </section>}
       <section className="money-ledger" aria-labelledby="ledger-title">
         <div className="section-heading"><h2 id="ledger-title">Money entries</h2>
           <span className="count-label">{rows.length} {rows.length === 1 ? "entry" : "entries"}</span></div>

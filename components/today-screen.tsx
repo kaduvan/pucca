@@ -20,10 +20,11 @@ const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
 
 function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: SpeechClip }) {
-  const { visibleItems, briefLanguage, nowIst, store, activeProfile } = useWorkspace();
+  const { visibleItems, briefLanguage, nowIst, store, activeProfile, actor, act, changeItem } = useWorkspace();
   const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [nudge, setNudge] = useState<{ itemId: string; clip: SpeechClip }>();
   const request = useRef<{ controller: AbortController; id: string } | undefined>(undefined);
   useEffect(() => () => {
     const current = request.current;
@@ -47,12 +48,41 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
   ];
   const compact = (items: typeof visibleItems) => items.slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries));
   const target = briefTranslationTarget(activeProfile?.id, briefLanguage);
+  const nudgeCandidates = pending.filter((item) => item.status === "confirmed" || item.status === "overdue");
+  const cutoff = `${resolveRelativeDay("today", nowIst)}T17:30:00+05:30`;
+  const nudgeTarget = nudgeCandidates.find((item) => {
+    const scheduled = item.remind_at ?? item.due_at;
+    return scheduled && Date.parse(scheduled) <= Date.parse(cutoff);
+  }) ?? nudgeCandidates[0];
+  const nudgedItem = visibleItems.find((item) => item.id === nudge?.itemId);
   const body: BriefInput = {
     brief_language: target ? "english" : languageIds[briefLanguage],
     done: compact(done), pending: compact(pending), unconfirmed: compact(unconfirmed), tomorrow: compact(dueTomorrow),
+    carried: compact([...pending, ...unconfirmed].filter((item) => (item.carry_count ?? 0) > 0)),
   };
   const fingerprint = JSON.stringify([activeProfile?.id, body, target]);
   const currentBrief = cached ?? (brief?.fingerprint === fingerprint ? brief.clip : undefined);
+
+  function simulateNudge() {
+    if (!nudgeTarget || voice.disabled) return;
+    const current = store.getSnapshot().items.find((item) => item.id === nudgeTarget.id);
+    if (!current || (current.status !== "confirmed" && current.status !== "overdue")) return;
+    act(() => {
+      store.setItemStatus(current.id, "reminded", actor, "Simulated demo reminder");
+      const id = crypto.randomUUID();
+      const language = target === "ta-IN" ? "tamil" : target === "hi-IN" ? "hinglish" : languageIds[briefLanguage];
+      const title = current.title.slice(0, 180);
+      const text = {
+        english: `Demo reminder. Time to check on ${title}.`,
+        tamil: `மாதிரி நினைவூட்டல். ${title}, இதைக் கவனிக்க வேண்டிய நேரம்.`,
+        tanglish: `Demo நினைவூட்டல். ${title}, இப்போ இதைப் பார்க்கலாம்.`,
+        hinglish: `यह demo reminder है। ${title}, इसे अब देख लें।`,
+      }[language];
+      audioPlayer.reserve(id);
+      audioPlayer.prime();
+      setNudge({ itemId: current.id, clip: { id, text, language } });
+    });
+  }
 
   async function playBrief() {
     if (request.current || voice.disabled || currentBrief) return;
@@ -103,6 +133,16 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
       {currentBrief && <div className="brief-reply">
         {cached && <strong>Cached sample brief</strong>}
         <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} />
+      </div>}
+      <button type="button" className="button brief-play" disabled={!nudgeTarget || voice.disabled} onClick={simulateNudge}>
+        <Clock3 size={15} aria-hidden />Simulate 5:30 PM Nudge
+      </button>
+      {nudge && nudgedItem && <div className="brief-reply nudge-banner">
+        <span className="tag">Simulated nudge — no real push/SMS sent</span>
+        <p role="status">{nudge.clip.text}</p>
+        {nudgedItem.status === "reminded" && <button type="button" className="button compact primary"
+          onClick={() => changeItem(nudgedItem, "status", "done")}>Mark Done</button>}
+        <SpeechPlayback clip={nudge.clip} kind="Nudge" disabled={voice.disabled} />
       </div>}
       <VoiceRecorder compact {...voice} />
     </aside>

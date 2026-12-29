@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CalendarClock, Check, CheckCheck, Clock3, History, MessageSquare, UserRound, X } from "lucide-react";
+import { AlertCircle, ArrowRight, CalendarClock, Check, CheckCheck, Clock3, History, MessageSquare, TriangleAlert, UserRound, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { dueEditorValue } from "@/lib/manual-edits";
 import { useTranslationText } from "@/hooks/useTranslationText";
@@ -101,6 +101,9 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
       {item.details && <p className="card-detail">{item.details}</p>}
       <div className="card-meta">
         <span className="tag">{categoryLabels[item.category]}</span>
+        {!!item.carry_count && <span className={`tag carry-chip ${item.carry_count > 1 ? "carry-repeated" : ""}`}>
+          <TriangleAlert size={13} aria-hidden />Carried {item.carry_count}×
+        </span>}
         {item.due_at && <time className="due-tag" dateTime={item.due_at}><CalendarClock size={14} aria-hidden />{formatIstShort(item.due_at)} IST</time>}
         {entries.map((entry) => <span className={`tag money-chip ${entry.type === "price_cap" ? "cap-chip" : ""}`} key={entry.id}>
           {moneyLabels[entry.type]} {formatMoney(entry.amount)}
@@ -132,6 +135,10 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
             )}
             <button type="button" className="button compact" aria-expanded={editing === "due"} onClick={() => startEdit("due")}>
               <CalendarClock size={15} aria-hidden />Edit due date
+            </button>
+            <button type="button" className="button compact" onClick={() =>
+              act(() => store.carryItemToTomorrow(item.id, actor), "Moved to tomorrow.")}>
+              <ArrowRight size={15} aria-hidden /> <span className="sr-only">→ </span>Tomorrow
             </button>
             {missingAmount && <button type="button" className="button compact" aria-expanded={editing === "amount"} onClick={() => startEdit("amount")}>
               {item.money_type_hint === "price_cap" ? "Enter price cap" : "Enter amount"}

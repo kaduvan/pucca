@@ -6,7 +6,7 @@ import { canProfileViewItem, routeCandidate, type Candidate } from "./routing";
 import { parseManualAmount, parseManualDue, settlementNoteSchema } from "./manual-edits";
 import { snapshotItem, type ExtractResult } from "./sarvam/contracts";
 import { createEmptyDemoState } from "./seed";
-import { formatIstShort, getNowIst } from "./time";
+import { formatIstShort, getNowIst, tomorrowDueIst } from "./time";
 import { demoStateSchema, ownershipRulesSchema, statusSchema, type DemoState, type EventLog, type Item, type OwnershipRules } from "./types";
 
 export const DEMO_STORAGE_KEY = "pucca.demo";
@@ -67,6 +67,7 @@ export function appendItemEvent(
     status: "Changed status.", remind: "Recorded a reminder.", done: "Marked done.", cancel: "Cancelled item.",
     settle: "Settled payment.", adjust: "Updated amount.", undo: "Reverted the previous change.", reschedule: "Changed due date.",
     rules: "Updated household ownership rules.",
+    carried_forward: "Moved to tomorrow.",
   };
   const logged = {
     ...event, id: crypto.randomUUID(), actor: event.actor?.trim() || "Pucca",
@@ -86,6 +87,15 @@ function statusAction(status: Item["status"]): EventLog["action"] {
 function dueNote(before?: string, after?: string) {
   const previous = before ? `${formatIstShort(before)} IST` : "None";
   return after ? `Due date changed from ${previous} to ${formatIstShort(after)} IST.` : `Cleared due date (${previous}).`;
+}
+
+function carryPatch(item: Item, at: string): Item {
+  if (item.status === "done" || item.status === "cancelled") throw new Error("Only open items can be carried forward.");
+  return {
+    ...item, due_at: tomorrowDueIst(item.due_at, at), carry_count: (item.carry_count ?? 0) + 1,
+    last_carried_at: at,
+    status: item.status === "overdue" ? (item.needs_confirmation_reason ? "needs_confirmation" : "confirmed") : item.status,
+  };
 }
 
 function routeExplanation(item: Item, reason?: string, status = item.status, confirmation = item.needs_confirmation_reason) {
@@ -217,8 +227,9 @@ export function createDemoStore(storage?: DemoStorage) {
           JSON.stringify(snapshotItem(current, next.moneyEntries)) !== JSON.stringify(action.target)) {
           throw new Error("An item changed while Pucca was routing. Submit again to use the latest board.");
         }
-        if (!Object.keys(action.patch).length && !action.money) continue;
-        const updated: Item = { ...current, ...action.patch };
+        if (!Object.keys(action.patch).length && !action.money && !action.carry_forward) continue;
+        const patched: Item = { ...current, ...action.patch };
+        const updated = action.carry_forward ? carryPatch(patched, at) : patched;
         if (action.patch.status && action.patch.status !== "needs_confirmation") updated.needs_confirmation_reason = undefined;
         if (action.patch.owner_id || action.patch.status) {
           updated.route_reason = routeExplanation(current, action.patch.route_reason, updated.status, updated.needs_confirmation_reason);
@@ -227,9 +238,11 @@ export function createDemoStore(storage?: DemoStorage) {
         if (action.patch.owner_id) event(id, "reassign", `${action.patch.owner_id}: ${action.note}`);
         if (action.patch.status) event(id, statusAction(action.patch.status), action.note);
         if (action.patch.due_at) event(id, "reschedule", action.note);
+        if (action.carry_forward) event(id, "carried_forward", `${action.note} ${dueNote(current.due_at, updated.due_at)}`);
         if (action.money) {
           const entry = next.moneyEntries.find((money) => money.item_id === id);
-          const updatedEntry = { ...action.money, id: entry?.id ?? `${id}:money`, item_id: id };
+          const updatedEntry = { ...entry, ...action.money, id: entry?.id ?? `${id}:money`, item_id: id,
+            person_name: entry?.person_name ?? current.related_person_name };
           next = {
             ...next,
             moneyEntries: entry
@@ -288,7 +301,14 @@ export function createDemoStore(storage?: DemoStorage) {
       replaceItem({ ...item, owner_id: owner.id, route_reason: routeExplanation(item, `Manual reassignment to ${owner.name.split("/")[0].trim()}`) }, "reassign",
         `Owner changed from ${previous?.name.split("/")[0].trim() ?? "unassigned"} to ${owner.name.split("/")[0].trim()}.`, actor);
     },
-    setItemStatus(itemId: string, status: Item["status"], actor?: string) {
+    carryItemToTomorrow(itemId: string, actor: string, now = new Date()) {
+      const before = requireItem(itemId);
+      const at = getNowIst(now);
+      const updated = carryPatch(before, at);
+      commit(appendItemEvent({ ...state, items: state.items.map((item) => item.id === itemId ? updated : item) },
+        { item_id: itemId, action: "carried_forward", at, actor, details: dueNote(before.due_at, updated.due_at) }));
+    },
+    setItemStatus(itemId: string, status: Item["status"], actor?: string, note?: string) {
       statusSchema.parse(status);
       if (status === "confirmed") {
         confirmItem(itemId, actor);
@@ -301,7 +321,7 @@ export function createDemoStore(storage?: DemoStorage) {
         throw new Error("Confirm this item before reminding or completing it.");
       }
       replaceItem({ ...item, status, route_reason: routeExplanation(item, undefined, status) }, statusAction(status),
-        `Status changed from ${item.status.replaceAll("_", " ")} to ${status.replaceAll("_", " ")}.`, actor);
+        note ?? `Status changed from ${item.status.replaceAll("_", " ")} to ${status.replaceAll("_", " ")}.`, actor);
     },
     editDueDate(itemId: string, input: string, actor?: string) {
       const item = requireItem(itemId);

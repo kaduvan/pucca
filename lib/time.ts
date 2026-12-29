@@ -47,6 +47,11 @@ export function formatIstShort(iso: string): string {
   return shortFormatter.format(new Date(timestampSchema.parse(iso)));
 }
 
+export function tomorrowDueIst(due: string | undefined, nowIst: string): string {
+  const clock = due ? getNowIst(new Date(timestampSchema.parse(due))).slice(11) : "10:00:00+05:30";
+  return `${resolveRelativeDay("tomorrow", nowIst)}T${clock}`;
+}
+
 export function formatIstAudit(iso: string): string {
   return auditFormatter.format(new Date(timestampSchema.parse(iso)));
 }

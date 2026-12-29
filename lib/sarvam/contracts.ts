@@ -19,6 +19,7 @@ export const activeItemSchema = z.strictObject({
   amount: amountSchema.nullable(),
   money_type: moneyTypeSchema.nullable(),
   due_at: timestampSchema.nullable(),
+  carry_count: z.number().int().nonnegative().optional(),
 });
 export type ActiveItem = z.infer<typeof activeItemSchema>;
 
@@ -34,6 +35,7 @@ export function snapshotItem(item: Item, entries: readonly MoneyEntry[]): Active
     amount: entry?.amount ?? null,
     money_type: entry?.type ?? null,
     due_at: item.due_at ?? null,
+    carry_count: item.carry_count || undefined,
   };
 }
 
@@ -72,9 +74,11 @@ const updateSchema = z.strictObject({
   new_status: z.enum(["confirmed", "done", "cancelled", "needs_confirmation"]).optional(),
   new_amount: amountSchema.optional(),
   new_due_iso: istTimestamp.optional(),
+  carry_forward: z.literal(true).optional(),
   note: z.string().trim().min(1).max(300),
-}).refine((action) => action.new_owner_profile_id !== undefined || action.new_status !== undefined ||
-  action.new_amount !== undefined || action.new_due_iso !== undefined, "Supply an update field");
+}).refine((action) => action.carry_forward || action.new_owner_profile_id !== undefined || action.new_status !== undefined ||
+  action.new_amount !== undefined || action.new_due_iso !== undefined, "Supply an update field")
+  .refine((action) => !action.carry_forward || (!action.new_due_iso && !action.new_status), "Carry forward sets its own due date and status");
 
 export const extractionSchema = z.strictObject({
   intent: z.enum(["actions", "clarify", "out_of_scope"]),
@@ -92,6 +96,7 @@ export type ValidatedUpdate = {
   target: ActiveItem;
   patch: Partial<Pick<Item, "owner_id" | "status" | "due_at" | "needs_confirmation_reason" | "route_reason">>;
   money?: Pick<MoneyEntry, "amount" | "type">;
+  carry_forward?: true;
   note: string;
 };
 
@@ -111,6 +116,7 @@ export const briefInputSchema = z.strictObject({
   pending: z.array(activeItemSchema).max(maxActiveItems),
   unconfirmed: z.array(activeItemSchema).max(maxActiveItems),
   tomorrow: z.array(activeItemSchema).max(maxActiveItems),
+  carried: z.array(activeItemSchema).max(maxActiveItems).optional(),
 });
 export type BriefInput = z.infer<typeof briefInputSchema>;
 export type ApiErrorCode = "INVALID_INPUT" | "TIMEOUT" | "RATE_LIMIT" | "BAD_MODEL_JSON" | "API_ERROR";

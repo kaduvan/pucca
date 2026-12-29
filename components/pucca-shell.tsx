@@ -256,7 +256,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               .map((event) => (
                 <li key={event.id}>
                   <strong>{event.actor ?? "Pucca"}</strong>
-                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled", rules: "Updated rules" }[event.action]}</span>
+                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled", rules: "Updated rules", carried_forward: "Carried forward" }[event.action]}</span>
                   <time dateTime={event.at}>{formatIstAudit(event.at)} IST</time>
                   <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details : "No note recorded."}</p>
                 </li>
