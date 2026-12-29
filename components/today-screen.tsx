@@ -6,6 +6,7 @@ import { maxActiveItems, profileIdSchema, snapshotItem, type ApiFailure, type Br
 import { audioPlayer, type SpeechClip } from "@/lib/audio-player";
 import { resolveRelativeDay } from "@/lib/time";
 import { selectLearnedContextForText } from "@/lib/learning";
+import { fullPunchline } from "@/lib/branding";
 import { briefTranslationTarget } from "@/lib/translation";
 import { Modal, profileName, useWorkspace } from "./pucca-shell";
 import RoutingCard, { isPending } from "./routing-card";
@@ -329,9 +330,11 @@ export default function TodayScreen() {
       </section>
       <section className="composer" aria-labelledby="composer-title">
         <div className="composer-heading">
-          <div><h2 id="composer-title">What needs doing?</h2><p>Drop tasks, payments, and reminders in one go.</p></div>
+          <div><h2 id="composer-title">What needs doing?</h2>
+            {store.state.items.length > 0 && <p>Drop tasks, payments, and reminders in one go.</p>}</div>
           <span className="local-tag"><span aria-hidden />Typed routing</span>
         </div>
+        {store.state.items.length === 0 && <p className="empty-punchline">{fullPunchline}</p>}
         <form onSubmit={submit}>
           <div className="composer-input">
             <VoiceRecorder claim={() => claimVoice("dump")} release={releaseVoice}

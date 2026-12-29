@@ -99,7 +99,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--green);
 }
 .brand strong { display: block; font-size: 23px; font-weight: 800; letter-spacing: -.055em; line-height: 1; }
-.brand small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 600; }
+.brand small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 600; white-space: nowrap; }
 .reset-button {
   display: inline-flex;
   align-items: center;
@@ -198,6 +198,7 @@ a { color: inherit; text-decoration: none; }
 .composer-heading, .section-heading { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
 .composer-heading h2, .section-heading h2 { font-size: 21px; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; }
 .composer-heading p, .section-heading p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.empty-punchline { max-width: 65ch; margin-top: 8px; color: var(--ink); font-size: 14px; line-height: 1.5; }
 .local-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--green-dark); white-space: nowrap; font-size: 11px; font-weight: 700; }
 .local-tag span { background: #36805a; width: 7px; height: 7px; border-radius: 50%; }
 .composer-input { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: start; margin: 13px 0 10px; }

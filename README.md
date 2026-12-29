@@ -1,6 +1,6 @@
-# Pucca — *Sonnaachu. Seidhaachu.*
+# Pucca — All in all Alagu Rajah
 
-From 'I told you' to confirmed.
+Every Indian home forces one person to be the 'All in all Alagu Rajah' — remembering the cook, maid advances, school fees, and Paati's medicine. Pucca takes that mental load off one person and turns 'I told you' into confirmed.
 
 Household tasks get procrastinated because of ambiguous ownership. Everyone hears the request, and nobody knows who’s taking it.
 
@@ -47,6 +47,7 @@ Separate transliteration and language-detection calls were left out of the routi
 ## Honesty and safety disclosures
 
 - OpenAI Codex assisted with scaffolding, implementation, tests, and documentation.
+- Demo video narration is generated using Sarvam Bulbul v4 Flash.
 - Nudges are simulated. External messages are editable drafts for copying. Pucca does not send WhatsApp messages, push notifications, or SMS, place calls, or make payments.
 - Reminders only — no medical advice. Speech uses preset synthetic voices. Pucca does not clone voices.
 - Samples call live Sarvam services by default and show a cached fallback badge if an eligible failure triggers canned results. The judge timing view is available at `/?debug=1`.

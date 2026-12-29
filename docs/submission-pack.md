@@ -4,6 +4,12 @@ Live demo: `[LIVE_URL]` (pending)
 
 Demo video: `[DEMO_VIDEO_URL]` (pending)
 
+## GitHub Repo About
+
+Pucca — All in all Alagu Rajah · From "I told you" to confirmed. Route household tasks by voice, confirm ownership, and close the loop.
+
+Suggested repo topics — `sarvam-ai`, `indian-languages`, `tanglish`, `voice-ai`, `nextjs`, `hackathon`.
+
 ## Draft progress post
 
 - We used five Sarvam products and kept translation and speech off the card-rendering path so the household sees assignments first.

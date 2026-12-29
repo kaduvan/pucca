@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
+import { appName, confirmationLine, shareImageAlt, tagline } from "@/lib/branding";
 
-export const alt = "Pucca — Sonnaachu. Seidhaachu. Capture, assign, confirm, close.";
+export const alt = shareImageAlt;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -20,11 +21,11 @@ export default function OpenGraphImage() {
             <path d="m22 35 7 7 14-14" stroke="#cde5bd" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
-        <div style={{ display: "flex", fontWeight: 800, fontSize: 82, letterSpacing: -5 }}>Pucca</div>
+        <div style={{ display: "flex", fontWeight: 800, fontSize: 82, letterSpacing: -5 }}>{appName}</div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 73, fontWeight: 800, letterSpacing: -3 }}>Sonnaachu. Seidhaachu.</div>
-        <div style={{ fontSize: 38, color: "#59635a" }}>From “I told you” to confirmed.</div>
+        <div style={{ fontSize: 73, fontWeight: 800, letterSpacing: -3 }}>{tagline}</div>
+        <div style={{ fontSize: 38, color: "#59635a" }}>{confirmationLine}</div>
       </div>
       <div style={{ display: "flex", gap: 15 }}>
         {["Capture", "Assign", "Confirm", "Close"].map((step) => (

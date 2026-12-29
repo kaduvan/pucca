@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { appName, shortSubtitle } from "@/lib/branding";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Pucca",
-    short_name: "Pucca",
-    description: 'From "I told you" to confirmed.',
+    name: appName,
+    short_name: appName,
+    description: shortSubtitle,
     start_url: "/",
     scope: "/",
     display: "standalone",

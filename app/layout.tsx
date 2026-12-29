@@ -1,14 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import PuccaShell from "@/components/pucca-shell";
+import { appName, brandTitle, shareImageAlt, shortSubtitle } from "@/lib/branding";
 import "./globals.css";
 
-const title = "Pucca — Sonnaachu. Seidhaachu.";
-const description = 'From "I told you" to confirmed. Capture household tasks, assign an owner, confirm the handoff, and close the loop.';
+const title = brandTitle;
+const description = shortSubtitle;
 const shareImage = {
   url: "/opengraph-image",
   width: 1200,
   height: 630,
-  alt: "Pucca — Sonnaachu. Seidhaachu. Capture, assign, confirm, close.",
+  alt: shareImageAlt,
 };
 
 function metadataOrigin() {
@@ -27,13 +28,13 @@ export const metadata: Metadata = {
   metadataBase: metadataOrigin(),
   title,
   description,
-  applicationName: "Pucca",
-  appleWebApp: { capable: true, title: "Pucca", statusBarStyle: "default" },
+  applicationName: appName,
+  appleWebApp: { capable: true, title: appName, statusBarStyle: "default" },
   icons: {
     icon: [{ url: "/icon.png", sizes: "64x64", type: "image/png" }],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
-  openGraph: { title, description, type: "website", siteName: "Pucca", images: [shareImage] },
+  openGraph: { title, description, type: "website", siteName: appName, images: [shareImage] },
   twitter: { card: "summary_large_image", title, description, images: [shareImage] },
 };
 

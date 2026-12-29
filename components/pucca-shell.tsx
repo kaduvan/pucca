@@ -8,6 +8,7 @@ import { canProfileViewItem } from "@/lib/routing";
 import { useDemoHydrated, useDemoStore } from "@/lib/store";
 import { useOwnerFlashes } from "@/hooks/useOwnerFlashes";
 import { computeAccuracyStats } from "@/lib/learning";
+import { appName, shortSubtitle, tagline } from "@/lib/branding";
 import { formatIstAudit, getNowIst } from "@/lib/time";
 import { defaultOwnershipRules, profileIdSchema, type Item, type LearnedRule, type OwnershipRules, type Profile } from "@/lib/types";
 
@@ -210,9 +211,9 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
       <header className="site-header">
         <div className="header-inner">
           <div className="header-top">
-            <Link href="/" className="brand" aria-label="Pucca home">
+            <Link href="/" className="brand" aria-label={`${appName} home`} title={shortSubtitle}>
               <span className="brand-icon"><House size={21} strokeWidth={2.5} aria-hidden /></span>
-              <span><strong>Pucca</strong><small>All in All Alagu Rajah</small></span>
+              <span><strong>{appName}</strong><small>{tagline}</small></span>
             </Link>
             <nav className="top-nav" aria-label="Main navigation">
               {views.map(({ href, name, Icon }) => (
