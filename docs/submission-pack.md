@@ -4,6 +4,14 @@
 
 [60-second demo video](https://pucca.premkumar-85d.workers.dev/demo/)
 
+[Public GitHub repository](https://github.com/kaduvan/pucca)
+
+## Final submission copy
+
+**Project** Pucca · **Track** Stop Procrastinating
+
+Household tasks get delayed when everyone hears the request and nobody owns it. Pucca turns a Tanglish or Hinglish voice note, typed request, or school notice into a board with a clear owner for each task. Family members can confirm a handoff or correct it, and Pucca remembers explicit corrections in this browser. The Evening Brief brings unfinished work back into view and gives the family a way to close the loop.
+
 ## GitHub Repo About
 
 Pucca — All in all Alagu Rajah · From "I told you" to done. Route household tasks by voice, confirm ownership, and close the loop.
@@ -26,19 +34,20 @@ Suggested repo topics — `sarvam-ai`, `indian-languages`, `tanglish`, `voice-ai
 
 ## Draft API ergonomics feedback
 
-- **Saaras** — The browser may include codec parameters in the upload MIME type. Pucca normalizes the media type and preserves the matching filename extension. Add browser recording examples for this case. Reproduction clip and request ID: [pending].
-- **Sarvam 105B** — The app handles incomplete or unusable output by validating the response and making a bounded repair attempt. Example response and request ID: [pending].
-- **Bulbul and Mayura** — Pucca caches repeated requests in process and exposes cache status. Capture a cold request and a repeat request under the same conditions before quoting latency.
-- **Vision** — The Parse flow returns a job ID, and Pucca polls for completion before reading the output. An end-to-end example showing job completion and output download would help integration. Sample job timings: [pending].
+- **Saaras** — Browser recordings can include codec parameters in the upload MIME type. Pucca normalizes the type and preserves the filename extension. In a live check, an `audio/mp4` M4A clip produced a transcript containing “plumber” in 836 ms. A browser recording example with MIME and filename pairs would help.
+- **Sarvam 105B** — A live typed request produced “Buy groceries” for Amma and “Book electrician” for Appa without invoking local suggestions. The route reported 1,306 ms. Pucca request ID `8ac1f20b-ec51-4bcd-9182-ebacd32552ef`. Examples of incomplete structured responses and repair requests would help.
+- **Bulbul and Mayura** — Pucca’s in-process cache returned `MISS → HIT` on both repeated requests. One public-endpoint check took 2,253 → 239 ms for Bulbul and 970 → 299 ms for Mayura. These timings describe this run on Pucca and its cache.
+- **Vision** — The live Parse flow extracted “Science project” from the bundled school notice in 2,951 ms, including Pucca’s polling. An example showing job creation, polling, and output download would help.
 
 ## 60-second demo video shot list
 
 | Time | Show |
 | --- | --- |
-| 0–12 s | Click **Play Tanglish Dump** on Today. Show the transcript, labeled pipeline result, owner chips, and Bulbul reply. If a live microphone insert is available, show the Saaras transcript. |
-| 12–21 s | Reassign the plumber to Arun. Capture the owner-change pill, load balance, and History entry. |
-| 21–36 s | Scan the sample school notice, correct an OCR field if needed, then review, select, and add an item. |
-| 36–50 s | Simulate the 5:30 PM nudge and tap **Mark Done**. Switch to Tamil and play the brief to show the Mayura-to-Bulbul handoff. |
-| 50–60 s | Show the maid advance, fee due, and separate plumber cap on Money. End on the completed Judge Strip on Today. |
+| 0–8 s | Open on the current Today screen and “Amma can’t remember everything.” |
+| 8–21 s | Click **Play demo** and show the five routed cards, owners, and separate plumber spending cap. |
+| 21–34 s | Show the editable Saaras transcript, reassign the plumber to Arun, and show the next plumber task using the learned rule. |
+| 34–44 s | Show the school notice OCR and review, a carried task, and the maid’s net salary in Money. |
+| 44–54 s | Show the simulated nudge, let Pucca’s Tamil brief play, and mark a task done. |
+| 54–60 s | Close with “From ‘I told you’ to done.” |
 
 Keep the real result labels on screen. If narration is recorded separately, identify it as narration.
