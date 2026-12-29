@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { resetJudgeProgress } from "./judge-steps";
 import { z } from "zod";
 import { canProfileViewItem, routeCandidate, type Candidate } from "./routing";
 import { parseManualAmount, parseManualDue, settlementNoteSchema } from "./manual-edits";
@@ -178,6 +179,7 @@ export function createDemoStore(storage?: DemoStorage) {
     },
     resetDemo() {
       commit(createEmptyDemoState());
+      resetJudgeProgress();
     },
     updateOwnershipRules(partial: Partial<OwnershipRules>, actor?: string) {
       const submitted = ownershipRulesSchema.partial().parse(partial);

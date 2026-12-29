@@ -10,6 +10,7 @@ export type SpeechClip = {
   waitForInput?: Promise<void>;
   fallbackUrl?: string;
   onTelemetry?: (value: SpeechTelemetry) => void;
+  onPlayback?: () => void;
 };
 type Phase = "idle" | "loading" | "playing" | "ready" | "error";
 type Playback = { id: string | null; phase: Phase; needsTapToPlay: boolean };
@@ -83,7 +84,7 @@ function prime() {
   })();
 }
 
-async function playLoaded(id: string) {
+async function playLoaded(id: string, onPlayback?: () => void) {
   if (state.id !== id || !objectUrl) return;
   const version = ++attempt;
   const audio = media();
@@ -97,6 +98,7 @@ async function playLoaded(id: string) {
   };
   try {
     await audio.play();
+    if (version === attempt) onPlayback?.();
   } catch (error) {
     if (version !== attempt) return;
     const blocked = typeof error === "object" && error !== null && "name" in error && error.name === "NotAllowedError";
@@ -172,7 +174,7 @@ async function load(clip: SpeechClip) {
     objectUrl = URL.createObjectURL(blob);
     const audio = media();
     audio.src = objectUrl;
-    await playLoaded(clip.id);
+    await playLoaded(clip.id, clip.onPlayback);
   } catch {
     if (request === controller) publish({ id: clip.id, phase: "error", needsTapToPlay: false });
   } finally {
@@ -183,7 +185,7 @@ async function load(clip: SpeechClip) {
 function play(clip: SpeechClip) {
   if (state.id === clip.id && (state.phase === "loading" || state.phase === "playing")) return;
   if (state.id === clip.id && state.phase === "ready" && objectUrl) {
-    void playLoaded(clip.id);
+    void playLoaded(clip.id, clip.onPlayback);
     return;
   }
   reserve(clip.id);

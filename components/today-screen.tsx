@@ -12,14 +12,17 @@ import VoiceRecorder, { type VoiceControls } from "./VoiceRecorder";
 import SpeechPlayback from "./speech-playback";
 import LocalizedBrief from "./localized-brief";
 import NoticeIntake from "./notice-intake";
+import CopyFamilySummary from "./copy-family-summary";
+import { JudgeStrip, LoadBalanceStrip } from "./today-strips";
 import { useJudgeSample } from "@/hooks/useJudgeSample";
+import { useJudgeProgress } from "@/hooks/useJudgeProgress";
 import { samples, type DemoSample } from "@/lib/samples";
 import type { Item } from "@/lib/types";
 
 const filters = ["All", "Needs Confirmation", "Pending", "Done"] as const;
 const languageIds = { Tanglish: "tanglish", தமிழ்: "tamil", Hinglish: "hinglish", English: "english" } as const;
 
-function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: SpeechClip }) {
+function EveningBrief({ voice, cached, closeStep }: { voice: VoiceControls; cached?: SpeechClip; closeStep: () => void }) {
   const { visibleItems, briefLanguage, nowIst, store, activeProfile, actor, act, changeItem } = useWorkspace();
   const [brief, setBrief] = useState<{ clip: SpeechClip; fingerprint: string }>();
   const [busy, setBusy] = useState(false);
@@ -132,8 +135,9 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
       {error && <p className="brief-reply" role="alert">{error}</p>}
       {currentBrief && <div className="brief-reply">
         {cached && <strong>Cached sample brief</strong>}
-        <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} />
+        <LocalizedBrief clip={currentBrief} target={target} disabled={voice.disabled} onPlayback={closeStep} />
       </div>}
+      <CopyFamilySummary />
       <button type="button" className="button brief-play" disabled={!nudgeTarget || voice.disabled} onClick={simulateNudge}>
         <Clock3 size={15} aria-hidden />Simulate 5:30 PM Nudge
       </button>
@@ -141,7 +145,10 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
         <span className="tag">Simulated nudge — no real push/SMS sent</span>
         <p role="status">{nudge.clip.text}</p>
         {nudgedItem.status === "reminded" && <button type="button" className="button compact primary"
-          onClick={() => changeItem(nudgedItem, "status", "done")}>Mark Done</button>}
+          onClick={() => {
+            changeItem(nudgedItem, "status", "done");
+            if (store.getSnapshot().items.find((item) => item.id === nudgedItem.id)?.status === "done") closeStep();
+          }}>Mark Done</button>}
         <SpeechPlayback clip={nudge.clip} kind="Nudge" disabled={voice.disabled} />
       </div>}
       <VoiceRecorder compact {...voice} />
@@ -151,6 +158,7 @@ function EveningBrief({ voice, cached }: { voice: VoiceControls; cached?: Speech
 
 export default function TodayScreen() {
   const { store, activeProfile, visibleItems, actor, briefLanguage, selectProfile } = useWorkspace();
+  const judge = useJudgeProgress(store.subscribe, store.getSnapshot);
   const [dump, setDump] = useState("");
   const [filter, setFilter] = useState<typeof filters[number]>("All");
   const [inputError, setInputError] = useState("");
@@ -238,7 +246,10 @@ export default function TodayScreen() {
       if (controller.signal.aborted || inFlight.current !== controller) return false;
       if (result.request_id !== requestId) throw new Error("Received a reply for another dump. Try again.");
       if (result.intent === "actions") {
-        setHighlighted(store.applyExtraction(result, actor, activeProfile?.id));
+        const changed = store.applyExtraction(result, actor, activeProfile?.id);
+        setHighlighted(changed);
+        if (source === "voice" && result.actions.some((action) =>
+          action.type === "update_item" && action.patch.status === "done" && changed.includes(action.target.id))) judge.closeStep();
         setFilter("All");
         if (source === "text") setDump("");
       }
@@ -369,8 +380,10 @@ export default function TodayScreen() {
           </details>}
         </div>}
       </section>
+      <JudgeStrip progress={judge.progress} hide={judge.hide} />
       <div className="board-layout">
         <section aria-labelledby="board-title" className="board">
+          <LoadBalanceStrip />
           <div className="section-heading">
             <div><h2 id="board-title">Routing Board</h2><p>{activeProfile ? `Visible to ${profileName(activeProfile)}` : "One glance at who’s doing what."}</p></div>
             <span className="count-label">{visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}</span>
@@ -399,7 +412,7 @@ export default function TodayScreen() {
             </div>
           ) : <p className="empty-inline"><Sparkles size={16} aria-hidden />No items match this filter.</p>}
         </section>
-        <EveningBrief cached={!activeProfile && cachedBrief?.items === store.state.items ? cachedBrief.clip : undefined} voice={{
+        <EveningBrief closeStep={judge.closeStep} cached={!activeProfile && cachedBrief?.items === store.state.items ? cachedBrief.clip : undefined} voice={{
           claim: () => claimVoice("brief"), release: releaseVoice,
           disabled: busy || judgeSample.busy || Boolean(voiceOwner), onRun: routeVoice,
         }} />

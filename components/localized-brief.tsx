@@ -6,14 +6,14 @@ import type { SpeechClip } from "@/lib/audio-player";
 import type { TranslationLanguage } from "@/lib/translation";
 import SpeechPlayback from "./speech-playback";
 
-export default function LocalizedBrief({ clip, target, disabled }: {
-  clip: SpeechClip; target?: TranslationLanguage; disabled?: boolean;
+export default function LocalizedBrief({ clip, target, disabled, onPlayback }: {
+  clip: SpeechClip; target?: TranslationLanguage; disabled?: boolean; onPlayback?: () => void;
 }) {
   const source = clip.language === "english" ? "en-IN" : "auto";
   const translation = useTranslationText(clip.text, source, target);
   const language = translation.failed ? clip.language : target === "ta-IN" ? "tamil" :
     target === "hi-IN" ? "hinglish" : clip.language;
-  const spoken = useMemo(() => ({ ...clip, text: translation.text, language }), [clip, translation.text, language]);
+  const spoken = useMemo(() => ({ ...clip, text: translation.text, language, onPlayback }), [clip, translation.text, language, onPlayback]);
 
   return (
     <>
