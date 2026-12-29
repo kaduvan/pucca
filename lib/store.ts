@@ -7,7 +7,7 @@ import { parseManualAmount, parseManualDue, settlementNoteSchema } from "./manua
 import { snapshotItem, type ExtractResult } from "./sarvam/contracts";
 import { createEmptyDemoState } from "./seed";
 import { formatIstShort, getNowIst } from "./time";
-import { demoStateSchema, statusSchema, type DemoState, type EventLog, type Item } from "./types";
+import { demoStateSchema, ownershipRulesSchema, statusSchema, type DemoState, type EventLog, type Item, type OwnershipRules } from "./types";
 
 export const DEMO_STORAGE_KEY = "pucca.demo";
 const SCHEMA_VERSION = 1;
@@ -29,7 +29,13 @@ function readState(storage?: DemoStorage): DemoState {
     if (raw) {
       const data: unknown = JSON.parse(raw);
       const current = persistedStateSchema.safeParse(data);
-      if (current.success) return current.data.state;
+      if (current.success) {
+        const original = data as { state: { household: { ownership_rules?: unknown } } };
+        if (!ownershipRulesSchema.safeParse(original.state.household.ownership_rules).success) {
+          writeState(storage, current.data.state);
+        }
+        return current.data.state;
+      }
 
       const legacy = legacyStateSchema.safeParse(data);
       if (legacy.success) {
@@ -60,6 +66,7 @@ export function appendItemEvent(
     create: "Captured item.", route: "Routed item.", confirm: "Confirmed item.", reassign: "Changed owner.",
     status: "Changed status.", remind: "Recorded a reminder.", done: "Marked done.", cancel: "Cancelled item.",
     settle: "Settled payment.", adjust: "Updated amount.", undo: "Reverted the previous change.", reschedule: "Changed due date.",
+    rules: "Updated household ownership rules.",
   };
   const logged = {
     ...event, id: crypto.randomUUID(), actor: event.actor?.trim() || "Pucca",
@@ -79,6 +86,13 @@ function statusAction(status: Item["status"]): EventLog["action"] {
 function dueNote(before?: string, after?: string) {
   const previous = before ? `${formatIstShort(before)} IST` : "None";
   return after ? `Due date changed from ${previous} to ${formatIstShort(after)} IST.` : `Cleared due date (${previous}).`;
+}
+
+function routeExplanation(item: Item, reason?: string, status = item.status, confirmation = item.needs_confirmation_reason) {
+  const previous = item.route_reason?.split(" | Confirm: ");
+  const base = reason ?? previous?.[0];
+  const gate = status === "needs_confirmation" ? previous?.[1] ?? confirmation : undefined;
+  return gate ? `${base ?? "Review ownership"} | Confirm: ${gate}` : base;
 }
 
 export function createDemoStore(storage?: DemoStorage) {
@@ -142,7 +156,8 @@ export function createDemoStore(storage?: DemoStorage) {
     if (/Amount is (?:invalid|missing)/.test(item.needs_confirmation_reason ?? "")) {
       throw new Error("Update the amount before confirming this item.");
     }
-    replaceItem({ ...item, status: "confirmed", needs_confirmation_reason: undefined }, "confirm", undefined, actor);
+    replaceItem({ ...item, status: "confirmed", needs_confirmation_reason: undefined,
+      route_reason: routeExplanation(item, undefined, "confirmed") }, "confirm", undefined, actor);
   }
 
   return {
@@ -154,13 +169,27 @@ export function createDemoStore(storage?: DemoStorage) {
     resetDemo() {
       commit(createEmptyDemoState());
     },
+    updateOwnershipRules(partial: Partial<OwnershipRules>, actor?: string) {
+      const submitted = ownershipRulesSchema.partial().parse(partial);
+      const current = state.household.ownership_rules;
+      const next = { ...current, ...submitted };
+      const changes = (Object.keys(current) as (keyof OwnershipRules)[]).filter((rule) => current[rule] !== next[rule]);
+      if (!changes.length) return;
+      const name = (id: string) => state.profiles.find((profile) =>
+        profile.id === id && profile.household_id === state.household.id)?.name.split("/")[0].trim();
+      if (changes.some((rule) => !name(next[rule]))) throw new Error("Choose an owner from this household.");
+      const details = changes.map((rule) => `${rule}: ${name(current[rule]) ?? current[rule]} → ${name(next[rule])}`).join(", ");
+      commit(appendItemEvent({ ...state, household: { ...state.household, ownership_rules: next } },
+        { item_id: state.household.id, action: "rules", actor, at: getNowIst(), details }));
+    },
     applyExtraction(result: ExtractResult, actor: string, activeProfileId?: string, replaceItems?: readonly Item[]) {
       if (state.eventLog.some((event) => event.request_id === result.request_id)) return [];
       if (replaceItems && state.items !== replaceItems) throw new Error("The board changed during the sample. Run it again to replace the latest board.");
       if (replaceItems && (!result.actions.length || result.actions.some((action) => action.type !== "create_item"))) {
         throw new Error("The sample did not return a fresh set of cards.");
       }
-      let next = replaceItems ? { ...state, items: [], moneyEntries: [], eventLog: [] } : state;
+      let next = replaceItems ? { ...state, items: [], moneyEntries: [],
+        eventLog: state.eventLog.filter((entry) => entry.action === "rules") } : state;
       const affected: string[] = [];
       const at = getNowIst();
       const activeProfile = state.profiles.find((profile) => profile.id === activeProfileId);
@@ -191,6 +220,9 @@ export function createDemoStore(storage?: DemoStorage) {
         if (!Object.keys(action.patch).length && !action.money) continue;
         const updated: Item = { ...current, ...action.patch };
         if (action.patch.status && action.patch.status !== "needs_confirmation") updated.needs_confirmation_reason = undefined;
+        if (action.patch.owner_id || action.patch.status) {
+          updated.route_reason = routeExplanation(current, action.patch.route_reason, updated.status, updated.needs_confirmation_reason);
+        }
         next = { ...next, items: next.items.map((item) => item.id === id ? updated : item) };
         if (action.patch.owner_id) event(id, "reassign", `${action.patch.owner_id}: ${action.note}`);
         if (action.patch.status) event(id, statusAction(action.patch.status), action.note);
@@ -215,7 +247,7 @@ export function createDemoStore(storage?: DemoStorage) {
       const id = crypto.randomUUID();
       const nowIst = getNowIst();
       const { item, moneyEntry } = routeCandidate(candidate, state.profiles, {
-        id, householdId: state.household.id, nowIst,
+        id, householdId: state.household.id, nowIst, ownership_rules: state.household.ownership_rules,
       });
       const created = appendItemEvent({
         ...state,
@@ -235,7 +267,7 @@ export function createDemoStore(storage?: DemoStorage) {
       }
       const nowIst = getNowIst();
       const { item, moneyEntry } = routeCandidate(candidate, state.profiles, {
-        id: itemId, householdId: previous.household_id, nowIst,
+        id: itemId, householdId: previous.household_id, nowIst, ownership_rules: state.household.ownership_rules,
       });
       const updated = { ...item, created_at: previous.created_at };
       const otherEntries = state.moneyEntries.filter((entry) => entry.item_id !== itemId);
@@ -253,7 +285,7 @@ export function createDemoStore(storage?: DemoStorage) {
       if (!owner) throw new Error("The new owner must belong to the item's household.");
       if (owner.id === item.owner_id) return;
       const previous = state.profiles.find((profile) => profile.id === item.owner_id);
-      replaceItem({ ...item, owner_id: owner.id }, "reassign",
+      replaceItem({ ...item, owner_id: owner.id, route_reason: routeExplanation(item, `Manual reassignment to ${owner.name.split("/")[0].trim()}`) }, "reassign",
         `Owner changed from ${previous?.name.split("/")[0].trim() ?? "unassigned"} to ${owner.name.split("/")[0].trim()}.`, actor);
     },
     setItemStatus(itemId: string, status: Item["status"], actor?: string) {
@@ -268,7 +300,7 @@ export function createDemoStore(storage?: DemoStorage) {
         (item.status === "needs_confirmation" || item.needs_confirmation_reason)) {
         throw new Error("Confirm this item before reminding or completing it.");
       }
-      replaceItem({ ...item, status }, statusAction(status),
+      replaceItem({ ...item, status, route_reason: routeExplanation(item, undefined, status) }, statusAction(status),
         `Status changed from ${item.status.replaceAll("_", " ")} to ${status.replaceAll("_", " ")}.`, actor);
     },
     editDueDate(itemId: string, input: string, actor?: string) {
@@ -284,7 +316,8 @@ export function createDemoStore(storage?: DemoStorage) {
       const reason = item.needs_confirmation_reason ?? "";
       const type = item.money_type_hint ?? routeCandidate({
         title: item.title, details: item.details, raw_span: item.raw_span, category: item.category, source: item.source,
-      }, state.profiles, { id: item.id, householdId: item.household_id, nowIst: item.created_at }).item.money_type_hint;
+      }, state.profiles, { id: item.id, householdId: item.household_id, nowIst: item.created_at,
+        ownership_rules: state.household.ownership_rules }).item.money_type_hint;
       if (item.status !== "needs_confirmation" || !type || !/Amount is (?:invalid|missing)/.test(reason) ||
         state.moneyEntries.some((money) => money.item_id === item.id)) throw new Error("This item has no missing amount to record.");
       const amount = parseManualAmount(input);
@@ -302,7 +335,7 @@ export function createDemoStore(storage?: DemoStorage) {
       if (current[field] !== after[field] || (expectedEventId && last?.id !== expectedEventId)) {
         throw new Error("This item has changed since that action.");
       }
-      replaceItem({ ...current, [field]: before[field] }, "undo",
+      replaceItem({ ...current, [field]: before[field], route_reason: before.route_reason }, "undo",
         field === "status" ? `Restored status to ${before.status.replaceAll("_", " ")}.` : "Restored the previous owner.", actor);
     },
     settleMoneyEntry(entryId: string, actor?: string, note = "") {

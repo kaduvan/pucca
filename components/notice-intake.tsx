@@ -95,6 +95,7 @@ export default function NoticeIntake({ close, language, onAdded }: {
     const body: ExtractInput = {
       request_id: id, text: text.trim(), source: "notice",
       active_profile_id: profile.success ? profile.data : null, brief_language: language,
+      ownership_rules: store.state.household.ownership_rules,
       active_items: visibleItems.filter((item) => item.status !== "cancelled").slice(-maxActiveItems)
         .map((item) => snapshotItem(item, store.state.moneyEntries)),
     };

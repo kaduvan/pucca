@@ -64,12 +64,9 @@ test("missing and ambiguous owners are flagged for sensitive items", () => {
   assert.match(negated.needs_confirmation_reason ?? "", /owner is missing/i);
 });
 
-test("service ownership can be assigned through profile responsibilities", () => {
-  const configured = profiles.map((profile) => profile.id === "arun" ? {
-    ...profile, responsibilities: [...profile.responsibilities, "services"],
-  } : profile);
-  const result = routeCandidate({ title: "Call the electrician", source: "voice" }, configured, {
-    id: "service", householdId: household.id, nowIst,
+test("service ownership can be assigned through household rules", () => {
+  const result = routeCandidate({ title: "Call the electrician", source: "voice" }, profiles, {
+    id: "service", householdId: household.id, nowIst, ownership_rules: { ...household.ownership_rules, services: "arun" },
   });
   assert.equal(result.item.owner_id, "arun");
 });

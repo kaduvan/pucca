@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { ActiveItem, ModelUpdate, ValidatedUpdate } from "./sarvam/contracts";
 import {
-  amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, sourceSchema,
+  amountSchema, categorySchema, confidenceSchema, defaultOwnershipRules, moneyTypeSchema, sourceSchema,
   timestampSchema, visibilitySchema,
-  type Item, type MoneyEntry, type Profile,
+  type Item, type MoneyEntry, type OwnershipRules, type Profile,
 } from "./types";
 
 export const MEDICINE_SAFETY_NOTE = "Reminder/refill only — no medical advice";
@@ -27,20 +27,15 @@ export const candidateSchema = z.object({
 export type Candidate = z.input<typeof candidateSchema>;
 
 type Category = Item["category"];
-type Domain = "food" | "money" | "school" | "health" | "service";
+type Domain = keyof OwnershipRules;
 
 const domains = [
-  { domain: "health", category: "school_health", pattern: /\b(?:medicines?|dawai|dawa|dava|doctors?|refills?|tablets?|prescriptions?|pharmac(?:y|ies))\b/,
-    responsibility: /^(?:health|medicines?|doctors?|prescriptions?)$/ },
-  { domain: "school", category: "school_health", pattern: /\b(?:school|exams?|homework|circulars?|projects?|uniforms?|ptm|parent teacher)\b/,
-    responsibility: /^(?:school|exams?|homework)$/ },
-  { domain: "money", category: "money_bills", pattern: /\b(?:money|bills?|fees?|salar(?:y|ies)|advances?|udhaar|payments?|pay)\b/,
-    responsibility: /^(?:money|bills?|fees?|salar(?:y|ies)|advances?|udhaar)$/ },
-  { domain: "food", category: "food_home", pattern: /\b(?:food|grocer(?:y|ies)|cook|kitchen|breakfast)\b/,
-    responsibility: /^(?:food|grocer(?:y|ies)|cook|kitchen|breakfast)$/ },
-  { domain: "service", category: "people_services", pattern: /\b(?:maids?|drivers?|plumbers?|electricians?|societ(?:y|ies)|repairs?)\b/,
-    responsibility: /^(?:services?|people_services|maids?|drivers?|plumbers?|electricians?|societ(?:y|ies))$/ },
-] satisfies { domain: Domain; category: Category; pattern: RegExp; responsibility: RegExp }[];
+  { domain: "health", category: "school_health", pattern: /\b(?:medicines?|dawai|dawa|dava|doctors?|refills?|tablets?|prescriptions?|pharmac(?:y|ies))\b/ },
+  { domain: "school", category: "school_health", pattern: /\b(?:school|exams?|homework|circulars?|projects?|uniforms?|ptm|parent teacher|documents?)\b/ },
+  { domain: "money", category: "money_bills", pattern: /\b(?:money|bills?|fees?|salar(?:y|ies)|advances?|udhaar|payments?|pay)\b/ },
+  { domain: "food", category: "food_home", pattern: /\b(?:food|grocer(?:y|ies)|cook|kitchen|breakfast)\b/ },
+  { domain: "services", category: "people_services", pattern: /\b(?:maids?|drivers?|plumbers?|electricians?|societ(?:y|ies)|repairs?)\b/ },
+] satisfies { domain: Domain; category: Category; pattern: RegExp }[];
 
 const privateMoneyTypes = new Set<MoneyEntry["type"]>(["advance", "salary", "bill", "due", "udhaar"]);
 
@@ -90,9 +85,16 @@ function mentionsProfile(text: string, profile: Profile): boolean {
   return aliases(profile).some((name) => positiveText.includes(` ${name} `));
 }
 
-function resolveOwner(profiles: readonly Profile[], text: string, domain: Domain | undefined, hint?: string) {
+function ownerName(profile: Profile) {
+  return profile.name.split("/")[0].trim();
+}
+
+function resolveOwner(
+  profiles: readonly Profile[], text: string, domain: Domain | undefined, rules: OwnershipRules, hint?: string,
+): { owner?: Profile; reason: string; ambiguous?: boolean } {
   const mentioned = profiles.filter((profile) => mentionsProfile(text, profile));
-  if (mentioned.length) return mentioned;
+  if (mentioned.length === 1) return { owner: mentioned[0], reason: `Override: "${ownerName(mentioned[0])}" mentioned` };
+  if (mentioned.length > 1) return { reason: "Override: multiple owners mentioned", ambiguous: true };
 
   const normalizedText = ` ${normalize(text)} `;
   // A name that only appeared in a negated phrase cannot win via a fallback.
@@ -100,26 +102,19 @@ function resolveOwner(profiles: readonly Profile[], text: string, domain: Domain
     !aliases(profile).some((name) => normalizedText.includes(` ${name} `)),
   );
   if (hint) {
-    return eligible.filter((profile) => aliases(profile).includes(normalize(hint)));
+    const matches = eligible.filter((profile) => aliases(profile).includes(normalize(hint)));
+    return matches.length === 1 ? { owner: matches[0], reason: `Override: "${ownerName(matches[0])}" specified` } :
+      { reason: "Override: no matching owner", ambiguous: matches.length > 1 };
   }
-
-  const rule = domains.find((entry) => entry.domain === domain);
-  if (!rule) return [];
-  const matching = eligible.filter((profile) =>
-    profile.responsibilities.some((responsibility) => rule.responsibility.test(normalize(responsibility))),
-  );
-  if (domain !== "service" || matching.length) return matching;
-
-  const repairOwners = eligible.filter((profile) =>
-    profile.responsibilities.some((responsibility) => /^repairs?$/.test(normalize(responsibility))),
-  );
-  return repairOwners.length ? repairOwners : eligible.filter((profile) => profile.id === "appa");
+  if (!domain) return { reason: "Rule: no matching ownership category" };
+  const owner = eligible.find((profile) => profile.id === rules[domain]);
+  return { owner, reason: owner ? `Rule: ${domain} -> ${ownerName(owner)}` : `Rule: ${domain} has no available owner` };
 }
 
 export function routeCandidate(
   input: Candidate,
   profiles: readonly Profile[],
-  context: { id: string; householdId: string; nowIst: string },
+  context: { id: string; householdId: string; nowIst: string; ownership_rules?: OwnershipRules },
 ): { item: Item; moneyEntry?: MoneyEntry } {
   const candidate = candidateSchema.parse(input);
   timestampSchema.parse(context.nowIst);
@@ -132,11 +127,10 @@ export function routeCandidate(
   const rule = matched.find((entry) => entry.category === category) ??
     (category === "school_health" ? undefined : domains.find((entry) => entry.category === category));
   const isMedical = matched.some((entry) => entry.domain === "health");
-  const owners = resolveOwner(
+  const { owner, reason, ambiguous } = resolveOwner(
     profiles.filter((profile) => profile.household_id === context.householdId),
-    candidate.raw_span ?? text, rule?.domain, candidate.owner_hint,
+    candidate.raw_span ?? text, rule?.domain, context.ownership_rules ?? defaultOwnershipRules, candidate.owner_hint,
   );
-  const owner = owners.length === 1 ? owners[0] : undefined;
   const sensitive = category === "money_bills" || category === "school_health" || isMedical;
   const amount = parseIndianAmount(candidate.amount);
   const hasSpendingCap = /\b(?:price cap|spending (?:cap|limit|ceiling)|budget cap|mela kudukaadha|se zyada mat dena)\b/.test(normalized);
@@ -145,13 +139,19 @@ export function routeCandidate(
     (category === "money_bills" ? inferredMoneyType ?? "due" : undefined);
 
   const reasons: string[] = [];
+  const explanation: string[] = [];
   if (sensitive && candidate.confidence !== undefined && candidate.confidence < 0.72) {
     reasons.push("Confidence is below 0.72");
+    explanation.push(`low confidence (${candidate.confidence.toFixed(2)})`);
   }
-  if (sensitive && !owner) reasons.push(owners.length > 1 ? "Owner is ambiguous" : "Owner is missing");
+  if (sensitive && !owner) {
+    reasons.push(ambiguous ? "Owner is ambiguous" : "Owner is missing");
+    explanation.push(ambiguous ? "ambiguous money/health owner" : "missing money/health owner");
+  }
   if (candidate.amount !== undefined && amount === undefined) reasons.push("Amount is invalid");
   if (moneyType && candidate.amount === undefined) reasons.push("Amount is missing");
   if (candidate.needs_confirmation_reason) reasons.push(candidate.needs_confirmation_reason);
+  const confirmation = [...explanation, ...reasons.slice(explanation.length)].join("; ");
 
   let visibility: Item["visibility"] = candidate.visibility ?? "household";
   if (category === "money_bills" && moneyType && privateMoneyTypes.has(moneyType)) {
@@ -175,6 +175,7 @@ export function routeCandidate(
     visibility,
     confidence: candidate.confidence,
     needs_confirmation_reason: reasons.length ? reasons.join(". ") : undefined,
+    route_reason: confirmation ? `${reason} | Confirm: ${confirmation}` : reason,
     money_type_hint: amount === undefined ? moneyType : undefined,
     safety_note: isMedical ? MEDICINE_SAFETY_NOTE : undefined,
     created_at: context.nowIst,
@@ -201,6 +202,9 @@ export function routeItemUpdate(
   if (ownerId && !profiles.some((profile) => profile.id === ownerId)) throw new Error("Unknown owner.");
   if (newOwner && newOwner !== target.owner_profile_id) {
     patch.owner_id = newOwner;
+    const profile = profiles.find((entry) => entry.id === newOwner);
+    if (profile) patch.route_reason = mentionsProfile(text, profile)
+      ? `Override: "${ownerName(profile)}" mentioned` : `Reassigned to ${ownerName(profile)}`;
   }
   if (action.new_due_iso && action.new_due_iso !== target.due_at) {
     patch.due_at = timestampSchema.parse(action.new_due_iso);

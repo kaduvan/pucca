@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, House, Inbox, RotateCcw, WalletCards, X } from "lucide-react";
+import { CalendarDays, House, Inbox, RotateCcw, SlidersHorizontal, WalletCards, X } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { canProfileViewItem } from "@/lib/routing";
 import { useDemoHydrated, useDemoStore } from "@/lib/store";
+import { useOwnerFlashes } from "@/hooks/useOwnerFlashes";
 import { formatIstAudit, getNowIst } from "@/lib/time";
-import type { Item, Profile } from "@/lib/types";
+import { defaultOwnershipRules, profileIdSchema, type Item, type OwnershipRules, type Profile } from "@/lib/types";
 
 const views = [
   { href: "/", name: "Today", Icon: CalendarDays },
@@ -18,6 +19,10 @@ const views = [
 const languages = ["Tanglish", "தமிழ்", "Hinglish", "English"] as const;
 const profileLanguages = { tamil: "தமிழ்", tanglish: "Tanglish", english: "English" };
 type BriefLanguage = typeof languages[number];
+const ruleRows = [
+  ["food", "Food & cook"], ["money", "Money & bills"], ["school", "School & docs"],
+  ["health", "Health & meds"], ["services", "Services & repairs"],
+] as const satisfies ReadonlyArray<readonly [keyof OwnershipRules, string]>;
 
 export function profileName(profile?: Profile) {
   return profile?.name.split("/")[0].trim() ?? "Unassigned";
@@ -35,6 +40,7 @@ type Workspace = {
   notify: (message: string) => void;
   act: (action: () => void, message?: string) => void;
   changeItem: (item: Item, field: "owner_id" | "status", value: string) => void;
+  ownerFlashes: ReturnType<typeof useOwnerFlashes>;
 };
 
 const WorkspaceContext = createContext<Workspace | null>(null);
@@ -72,6 +78,8 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const store = useDemoStore();
   const hydrated = useDemoHydrated();
+  const ownerFlashes = useOwnerFlashes(store.subscribe, store.getSnapshot);
+  const rulesId = useId();
   const [, setTick] = useState(0);
   const [profileId, setProfileId] = useState("all");
   const [briefLanguage, setBriefLanguage] = useState<BriefLanguage>("Tanglish");
@@ -154,7 +162,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
   const workspace: Workspace = {
     store, activeProfile, selectProfile, visibleItems, briefLanguage, actor,
     nowIst: hydrated ? getNowIst() : "",
-    history: (item) => setHistoryId(item.id), notify, act, changeItem,
+    history: (item) => setHistoryId(item.id), notify, act, changeItem, ownerFlashes,
   };
 
   return (
@@ -174,9 +182,32 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
                 </Link>
               ))}
             </nav>
-            <button type="button" className="reset-button" onClick={() => setResetOpen(true)}>
-              <RotateCcw size={15} aria-hidden /> <span>Reset Demo</span>
-            </button>
+            <div className="header-actions">
+              <button type="button" className="reset-button" popoverTarget={rulesId}>
+                <SlidersHorizontal size={15} aria-hidden /> Rules
+              </button>
+              <button type="button" className="reset-button" onClick={() => setResetOpen(true)}>
+                <RotateCcw size={15} aria-hidden /> <span>Reset Demo</span>
+              </button>
+            </div>
+            <section className="rules-popover" id={rulesId} popover="auto" aria-labelledby={`${rulesId}-title`}>
+              <h2 id={`${rulesId}-title`}>Household ownership</h2>
+              <p>Routing follows household rules — not gender stereotypes.</p>
+              <p>Applies to new dumps &amp; re-routes (existing items stay assigned unless moved).</p>
+              <div className="rules-fields">
+                {ruleRows.map(([rule, label]) => <label key={rule}>{label}
+                  <select value={store.state.household.ownership_rules[rule]} onChange={(event) => {
+                    const owner = profileIdSchema.safeParse(event.target.value);
+                    if (owner.success) act(() => store.updateOwnershipRules({ [rule]: owner.data }, actor));
+                  }}>
+                    {store.state.profiles.filter((profile) => profile.household_id === store.state.household.id).map((profile) =>
+                      <option key={profile.id} value={profile.id}>{profileName(profile)}</option>)}
+                  </select>
+                </label>)}
+              </div>
+              <button type="button" className="reset-rules" onClick={() =>
+                act(() => store.updateOwnershipRules(defaultOwnershipRules, actor), "Default rules restored.")}>Reset Defaults</button>
+            </section>
           </div>
           <div className="header-controls">
             <div className="profile-controls">
@@ -225,7 +256,7 @@ export default function PuccaShell({ children }: { children: ReactNode }) {
               .map((event) => (
                 <li key={event.id}>
                   <strong>{event.actor ?? "Pucca"}</strong>
-                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled" }[event.action]}</span>
+                  <span className="audit-action">{{ create: "Captured", route: "Routed", confirm: "Confirmed", reassign: "Reassigned", status: "Changed status", remind: "Recorded reminder", done: "Marked done", cancel: "Cancelled", settle: "Settled payment", adjust: "Adjusted amount", undo: "Undid change", reschedule: "Rescheduled", rules: "Updated rules" }[event.action]}</span>
                   <time dateTime={event.at}>{formatIstAudit(event.at)} IST</time>
                   <p>{event.details ? store.state.profiles.find((profile) => profile.id === event.details)?.name.split("/")[0].trim() ?? event.details : "No note recorded."}</p>
                 </li>

@@ -17,12 +17,23 @@ const textSchema = z.string().trim().min(1);
 export const timestampSchema = z.iso.datetime({ offset: true });
 export const confidenceSchema = z.number().min(0).max(1);
 export const amountSchema = z.number().min(0).max(10_000_000);
+export const profileIdSchema = z.enum(["amma", "appa", "arun", "paati"]);
+export type ProfileId = z.infer<typeof profileIdSchema>;
+export const ownershipRulesSchema = z.strictObject({
+  food: profileIdSchema, money: profileIdSchema, school: profileIdSchema,
+  health: profileIdSchema, services: profileIdSchema,
+});
+export type OwnershipRules = z.infer<typeof ownershipRulesSchema>;
+export const defaultOwnershipRules: Readonly<OwnershipRules> = {
+  food: "amma", money: "appa", school: "arun", health: "paati", services: "appa",
+};
 
 export const householdSchema = z.object({
   id: idSchema,
   name: textSchema,
   timezone: z.literal("Asia/Kolkata"),
   default_language: languageSchema,
+  ownership_rules: ownershipRulesSchema.catch(() => ({ ...defaultOwnershipRules })),
 });
 
 export const profileSchema = z.object({
@@ -68,6 +79,7 @@ export const itemSchema = z.object({
   related_person_name: textSchema.optional(),
   confidence: confidenceSchema.optional(),
   needs_confirmation_reason: z.string().optional(),
+  route_reason: textSchema.optional(),
   money_type_hint: moneyTypeSchema.exclude(["settled"]).optional(),
   safety_note: z.string().optional(),
   created_at: timestampSchema,
@@ -86,7 +98,7 @@ export const moneyEntrySchema = z.object({
 export const eventLogSchema = z.object({
   id: idSchema,
   item_id: idSchema,
-  action: z.enum(["create", "route", "confirm", "reassign", "status", "remind", "done", "cancel", "settle", "adjust", "undo", "reschedule"]),
+  action: z.enum(["create", "route", "confirm", "reassign", "status", "remind", "done", "cancel", "settle", "adjust", "undo", "reschedule", "rules"]),
   actor: textSchema.optional(),
   request_id: z.uuid().optional(),
   at: timestampSchema,

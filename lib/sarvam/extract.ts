@@ -109,6 +109,7 @@ function validateExtraction(content: string, input: ExtractInput, nowIst: string
       needs_confirmation_reason: action.needs_confirmation_reason?.trim() || undefined,
     }, profiles, {
       id: `${input.request_id}:${index}`, householdId: household.id, nowIst,
+      ownership_rules: input.ownership_rules ?? household.ownership_rules,
     }) };
   });
   return { ...result, actions };

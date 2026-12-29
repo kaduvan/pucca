@@ -166,6 +166,7 @@ export default function TodayScreen() {
       text,
       source,
       active_profile_id: profile.success ? profile.data : null,
+      ownership_rules: store.state.household.ownership_rules,
       brief_language: languageIds[briefLanguage],
       active_items: visibleItems.filter((item) => item.status !== "cancelled")
         .slice(-maxActiveItems).map((item) => snapshotItem(item, store.state.moneyEntries)),

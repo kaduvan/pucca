@@ -49,7 +49,7 @@ export function StatusChip({ item }: { item: Item }) {
 }
 
 export default function RoutingCard({ item, highlighted = false }: { item: Item; highlighted?: boolean }) {
-  const { store, actor, history, notify, act, changeItem, activeProfile, briefLanguage } = useWorkspace();
+  const { store, actor, history, notify, act, changeItem, activeProfile, briefLanguage, ownerFlashes } = useWorkspace();
   const [draftOpen, setDraftOpen] = useState(false);
   const [editing, setEditing] = useState<"due" | "amount">();
   const [value, setValue] = useState("");
@@ -59,6 +59,8 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
   const summary = useTranslationText(item.title, "auto",
     active ? briefTranslationTarget(activeProfile?.id, briefLanguage) : undefined);
   const contact = externalContact(item, store.state.people);
+  const flash = ownerFlashes[item.id];
+  const nameOf = (id?: string) => profileName(store.state.profiles.find((profile) => profile.id === id));
   const review = item.status === "needs_confirmation";
   const entries = store.state.moneyEntries.filter((entry) => entry.item_id === item.id);
   const missingAmount = review && !entries.length &&
@@ -89,7 +91,9 @@ export default function RoutingCard({ item, highlighted = false }: { item: Item;
         <OwnerBadge id={item.owner_id} />
         <StatusChip item={item} />
       </div>
+      {flash && <p className="owner-flash" role="status" key={flash.expires}>{nameOf(flash.from)} → {nameOf(flash.to)}</p>}
       <h3>{summary.text}</h3>
+      {item.route_reason && <p className="route-reason">{item.route_reason}</p>}
       {summary.failed && <div className="translation-note">
         <span>Translation unavailable. Original text shown.</span>
         <button type="button" className="button compact" onClick={summary.retry}>Retry translation</button>

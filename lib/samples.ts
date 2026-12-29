@@ -62,7 +62,8 @@ export function buildSampleFallback(sample: DemoSample, state: Pick<DemoState, "
   const items = sample.items.map(({ when, ...task }, index) => routeCandidate({
     ...task, source: "sample",
     due_at: when ? `${resolveRelativeDay(when.day, nowIst)}T${when.time}:00+05:30` : undefined,
-  }, state.profiles, { id: `${requestId}:${index}`, householdId: state.household.id, nowIst }));
+  }, state.profiles, { id: `${requestId}:${index}`, householdId: state.household.id, nowIst,
+    ownership_rules: state.household.ownership_rules }));
 
   const result: ExtractResult = {
     intent: "actions", actions: items.map((item) => ({ type: "create_item", ...item })),

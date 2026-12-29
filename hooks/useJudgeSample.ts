@@ -106,6 +106,7 @@ export function useJudgeSample(
 
       const request: ExtractInput = {
         text: transcript, source: "sample", active_profile_id: null,
+        ownership_rules: state.household.ownership_rules,
         brief_language: sample.language, active_items: [], request_id: id,
       };
       let result: ExtractResult;

@@ -1,5 +1,6 @@
 import type { Profile } from "../types";
 import { resolveRelativeDay } from "../time";
+import { defaultOwnershipRules } from "../types";
 import type { BriefInput, ExtractInput } from "./contracts";
 import type { ChatMessage } from "./client";
 
@@ -21,6 +22,7 @@ export function extractionMessages(input: ExtractInput, profiles: readonly Profi
       ),
     } : {}),
     active_profile_id: input.active_profile_id,
+    ownership_rules: input.ownership_rules ?? defaultOwnershipRules,
     brief_language: input.brief_language,
     profiles: profiles.map(({ id, name, role, responsibilities, language }) => ({ id, name, role, responsibilities, language })),
     active_items: input.active_items,
@@ -36,6 +38,7 @@ Allowed categories: food_home, money_bills, people_services, school_health. Allo
 Each update_item action includes type, target_item_id and note. Add one or more of new_owner_profile_id, new_status, new_amount, new_due_iso. Omit unused update fields. Allowed new statuses: confirmed, done, cancelled, needs_confirmation.
 For a completion, the update must include "new_status":"done", for example {"type":"update_item","target_item_id":"example-id","new_status":"done","note":"Medicine ordered"}. Replace example-id with the matching ID from the board. Do not emit actions for unrelated board items or updates containing only a note.
 Use intent "actions" for one or more clear changes, "clarify" for unclear text, ambiguous targets, or gibberish, and "out_of_scope" for general Q&A, coding, or medical advice. For clarify or out_of_scope return no actions. Supply a clarification question only for clarify. The spoken_reply is 1–3 short natural sentences in brief_language. For actions, summarize requested changes without inventing a completed payment or claim that a reminder was sent.
+For new items, an explicit owner in the utterance takes priority. Otherwise use the corresponding ownership_rules owner. Keep any owner mentioned in spoken_reply consistent with these rules.
 Unintelligible input such as "jhgfd zzz 7wqxx" is clarify, never out_of_scope. For update_item, send only fields the speaker actually changed. A reassignment alone leaves the item's status and amount unchanged.
 Split mixed utterances into all distinct actions, in order. They may both create a fresh item and update an existing item. For reassignment, completion, cancellation, or another edit, always use update_item with an exact ID from active_items. Never create a replacement or duplicate. If no unique existing match can be found, ask a question. Combine multiple edits to one target in a single update action. Use create_item only for fresh household work. Copy raw_span verbatim from the user text; clean_text is a concise card title, not a rewrite of the whole dump.
 Understand informal Tanglish, Hinglish, Tamil, Hindi, and English. Copy today_ist_date for innikku/aaj, tomorrow_ist_date for naalaikku and friday_ist_date for Friday. Resolve "kal" from tense/context (ask if ambiguous). Use four-digit years and explicit +05:30 timestamps. If a date is given with no time, append T18:00:00+05:30 for a due date. Do not invent a due date, reminder, person, or amount where none was provided.

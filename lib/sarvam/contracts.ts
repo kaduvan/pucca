@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { noticeTextLimit } from "../notice-contract";
 import {
-  amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, statusSchema,
+  amountSchema, categorySchema, confidenceSchema, moneyTypeSchema, ownershipRulesSchema, profileIdSchema, statusSchema,
   timestampSchema, type Item, type MoneyEntry,
 } from "../types";
 
 export const briefLanguageSchema = z.enum(["tanglish", "tamil", "hinglish", "english"]);
-export const profileIdSchema = z.enum(["amma", "appa", "arun", "paati"]);
+export { profileIdSchema };
 export const maxActiveItems = 100;
 const compactText = z.string().trim().min(1).max(1500);
 const istTimestamp = timestampSchema.refine((value) => value.endsWith("+05:30"), "Use the IST offset +05:30");
@@ -41,6 +41,7 @@ export const extractInputSchema = z.strictObject({
   text: z.string().trim().min(1).max(noticeTextLimit),
   source: z.enum(["text", "voice", "sample", "notice"]).optional(),
   active_profile_id: profileIdSchema.nullable(),
+  ownership_rules: ownershipRulesSchema.optional(),
   brief_language: briefLanguageSchema,
   active_items: z.array(activeItemSchema).max(maxActiveItems).refine((items) =>
     new Set(items.map((item) => item.id)).size === items.length, "Item IDs must be unique"),
@@ -89,7 +90,7 @@ export type ModelUpdate = z.infer<typeof updateSchema>;
 export type ValidatedUpdate = {
   type: "update_item";
   target: ActiveItem;
-  patch: Partial<Pick<Item, "owner_id" | "status" | "due_at" | "needs_confirmation_reason">>;
+  patch: Partial<Pick<Item, "owner_id" | "status" | "due_at" | "needs_confirmation_reason" | "route_reason">>;
   money?: Pick<MoneyEntry, "amount" | "type">;
   note: string;
 };

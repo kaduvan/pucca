@@ -1,11 +1,12 @@
 import { routeCandidate, type Candidate } from "./routing";
-import type { DemoState, Household, Profile } from "./types";
+import { defaultOwnershipRules, type DemoState, type Household, type Profile } from "./types";
 
 const household: Household = {
   id: "home",
   name: "Home",
   timezone: "Asia/Kolkata",
   default_language: "tanglish",
+  ownership_rules: { ...defaultOwnershipRules },
 };
 
 export function createEmptyDemoState(): DemoState {
@@ -24,7 +25,7 @@ export function createEmptyDemoState(): DemoState {
   ] as const;
 
   return {
-    household: { ...household },
+    household: { ...household, ownership_rules: { ...defaultOwnershipRules } },
     profiles,
     people: [
       ...profiles.map(({ id, name, language }) => ({
@@ -52,7 +53,7 @@ export function createPrefilledDemoState(nowIst = "2026-12-28T09:00:00+05:30"): 
     const { item, moneyEntry } = routeCandidate(
       { ...sample, source: "sample", confidence: 0.95 },
       state.profiles,
-      { id, householdId: state.household.id, nowIst },
+      { id, householdId: state.household.id, nowIst, ownership_rules: state.household.ownership_rules },
     );
     state.items.push(item);
     if (moneyEntry) state.moneyEntries.push(moneyEntry);
