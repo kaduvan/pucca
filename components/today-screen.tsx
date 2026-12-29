@@ -372,7 +372,7 @@ export default function TodayScreen() {
     <div className="today-workspace" data-today-view={view}>
       {view === "start" && (
         <section className="intake-start" aria-labelledby="intake-title">
-          <h1 id="intake-title">What needs doing?</h1>
+          <h1 id="intake-title">Amma can’t remember everything.</h1>
           <p className={store.state.items.length ? "intake-intro" : "empty-punchline"}>
             {store.state.items.length ? "Route a household task to the right person." : fullPunchline}
           </p>

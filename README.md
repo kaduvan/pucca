@@ -1,6 +1,6 @@
 # Pucca — All in all Alagu Rajah
 
-Every Indian home forces one person to be the 'All in all Alagu Rajah' — remembering the cook, maid advances, school fees, and Paati's medicine. Pucca takes that mental load off one person and turns 'I told you' into confirmed.
+Every Indian home forces one person to be the 'All in all Alagu Rajah' — remembering the cook, maid advances, school fees, and Paati's medicine. Pucca takes that mental load off one person and turns 'I told you' into 'It's done.'
 
 Household tasks get procrastinated because of ambiguous ownership. Everyone hears the request, and nobody knows who’s taking it.
 

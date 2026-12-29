@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { appName, confirmationLine, shareImageAlt, tagline } from "@/lib/branding";
+import { appName, outcomeLine, shareImageAlt, tagline } from "@/lib/branding";
 
 export const alt = shareImageAlt;
 export const size = { width: 1200, height: 630 };
@@ -25,7 +25,7 @@ export default function OpenGraphImage() {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ fontSize: 73, fontWeight: 800, letterSpacing: -3 }}>{tagline}</div>
-        <div style={{ fontSize: 38, color: "#635c52" }}>{confirmationLine}</div>
+        <div style={{ fontSize: 38, color: "#635c52" }}>{outcomeLine}</div>
       </div>
       <div style={{ display: "flex", gap: 15 }}>
         {["Capture", "Assign", "Confirm", "Close"].map((step) => (

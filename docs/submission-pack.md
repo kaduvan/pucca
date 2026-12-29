@@ -6,7 +6,7 @@
 
 ## GitHub Repo About
 
-Pucca — All in all Alagu Rajah · From "I told you" to confirmed. Route household tasks by voice, confirm ownership, and close the loop.
+Pucca — All in all Alagu Rajah · From "I told you" to done. Route household tasks by voice, confirm ownership, and close the loop.
 
 Suggested repo topics — `sarvam-ai`, `indian-languages`, `tanglish`, `voice-ai`, `nextjs`, `hackathon`.
 
